@@ -6,7 +6,15 @@
 この文書は、仕様書一式（Driveの `01`〜`10`、2026-10-10〜12 作成）の要約と、このリポジトリの現状をまとめたもの。
 **仕様書と現在のコードは構成が違う**（下の「仕様書との差」）。どちらに寄せるかは発案者が決める。勝手に作り替えない。
 
-## 期限と提出の決まり
+## いまの状態（2026-12-21）
+
+- 提出と、12/1 までの `main` の凍結期間は終わった。更新は Pull request で行い、`main` へ直接 push しない
+- 公開する版には番号を付ける（`shogi_analyzer/version.py` と `CHANGELOG.md`）。画面だけの更新は `deploy/update.sh` を使う
+- 説明書は `docs/01`〜`03`、どのAIにも共通の決まりは `AGENTS.md`、AIに渡す資料は `tools/make_ai_pack.py`
+- v1.1.0 で、案内役のキャラクター（`shogi_analyzer/mascot.py`、絵は `assets/mascot/`。いまの絵は仮）、花丸、アイデア・感想の受付
+  （`shogi_coach/ideas.py`、保存先は `ideas/`）を足した。表情の決め方（`mascot.overall`）は**仮の規則で、発案者の確認待ち**
+
+## 期限と提出の決まり（提出時の記録。期限は過ぎている）
 
 - **2026-10-14（水）に提出できる状態にする。** 締切は 10/15（木）23:59。ファイナリスト発表 10/28、最終ピッチ 12/1
 - 提出物: GitHubリポジトリの連携、デプロイURL、説明文、構成図、3分のデモ動画（YouTube）
@@ -254,7 +262,7 @@
 
 ```bash
 cd ~/zenn5th_shogi && . .venv/bin/activate
-python -m pytest -q                                  # 59件通ること
+python -m pytest -q                                  # 全部通ること（エンジンが無いときは test_engine_api.py と test_agent_flow.py が失敗する）
 export GOOGLE_CLOUD_PROJECT="${GOOGLE_CLOUD_PROJECT:-zenn5thshogi}"   # 無いとAIエージェントが出ない（下の注意）
 streamlit run app.py --server.port=8080 --server.enableCORS=false --server.enableXsrfProtection=false
 ```
@@ -300,7 +308,7 @@ streamlit run app.py --server.port=8080 --server.enableCORS=false --server.enabl
 - 対局相手の名前・ID、発案者自身の対局IDが入った生の棋譜を、リポジトリ・ログ・プロンプトの例・動画に出す。
   公開してよいのは匿名化したものだけ。対局者名・棋譜コメントはモデルに送らない
 - 秘密情報（トークン、パスワード）をコード・コミット・チャットに書く
-- `git push -f`、`main` への直接push、提出後の `main` の変更
+- `git push -f`、`main` への直接push
 - 請求・クーポンに関わる操作
 - 確認していない仕様を、確認したように書く（README・説明文・画面）
 

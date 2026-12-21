@@ -30,11 +30,11 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from shogi_analyzer import alts, coach_view, credits, entry, learn, regret, report
+from shogi_analyzer import alts, coach_view, credits, entry, learn, mascot, regret, report, version
 from shogi_analyzer.kifu_analysis import GOOD_GAP, detect_format, load_kifu
 from shogi_analyzer.service import (board_svg, ext_key, extend_rows, line_positions, lines_jp, move_list, position_svg,
                                     sfen_svg)
-from shogi_coach import auth, storage
+from shogi_coach import auth, ideas, storage
 from shogi_coach import trend as trend_job
 from shogi_coach.engine_client import get_client
 
@@ -73,7 +73,13 @@ def pct(x) -> str:
 def footer():
     """どの画面の最後にも出すフッター（使っている将棋エンジン・評価関数のクレジット）。"""
     st.divider()
+    st.caption(version.label())
     st.caption(credits.footer_markdown())
+
+
+def mascot_says(face, text):
+    """案内役のキャラクターが話す吹き出し。表情とセリフは shogi_analyzer/mascot.py の規則で決める。"""
+    st.html(mascot.bubble_html(face, text))
 
 
 def stop():
@@ -228,6 +234,12 @@ def confirm_side():
     b2.button(f"やめる（{old}のまま）", on_click=lambda: ss.update(side_change=None), use_container_width=True)
 
 
+def open_ideas():
+    """アイデア・感想の画面を開く（いまの画面を覚えておき、送ったあとで戻れるようにする）。"""
+    ss = st.session_state
+    ss.update(idea_back=ss.get("mode", "home"), idea_sent=False, mode="idea")
+
+
 def birth_section():
     """生年月日の登録（パスワードを忘れたときの初期化に使う）。画面の登録より前の利用者も、ここで登録できる。"""
     try:
@@ -261,6 +273,8 @@ with st.sidebar:
     # どの画面からでも最初の画面に戻れる（付けた印・解析結果・裏の処理はそのまま残る）
     st.button("最初の画面に戻る", on_click=lambda: st.session_state.update(mode="home"), use_container_width=True,
               disabled=st.session_state.get("mode", "home") == "home")
+    st.button("アイデア・感想を送る", key="idea_side", on_click=lambda: open_ideas(), use_container_width=True,
+              disabled=st.session_state.get("mode") == "idea")
     st.button("ログアウト", on_click=logout, use_container_width=True)
     birth_section()
     st.markdown("---")
@@ -291,7 +305,7 @@ def tool_text(name, args):
 
 
 # ---- 0. 棋譜入力モード（ふりかえりの途中でも行き来できる。戻っても印と解析結果は残す） ----
-st.session_state.setdefault("mode", "home")  # home（初期画面）/ input（棋譜入力モード）/ study（ふりかえり）
+st.session_state.setdefault("mode", "home")  # home（初期画面）/ input（棋譜入力モード）/ study（ふりかえり）/ idea（アイデア・感想）
 st.session_state.setdefault("src", None)  # 読み込んだ棋譜 {"id", "digest", "name", "label", "data", "consent", "saved"}
 
 
@@ -519,8 +533,40 @@ def confirm_delete():
         st.rerun()
 
 
+def idea_page():
+    """アイデア・感想を送る画面。保存は shogi_coach/ideas.py。付けた印や解析結果には触らない。"""
+    ss = st.session_state
+    st.markdown("#### アイデア・感想を送る")
+    st.button("◀ 元の画面に戻る", on_click=lambda: ss.update(mode=ss.get("idea_back") or "home"))
+    if ss.get("idea_sent"):
+        mascot_says("match", "ありがとうございます。受け取りました。")
+    else:
+        mascot_says("ask", "使ってみて、どう思った？　短いひとことでも大丈夫です。")
+    n = ss.get("idea_n", 0)
+    with st.form("idea", clear_on_submit=False):  # 送れなかったとき、書いた内容を消さない
+        kind = st.radio("種類", ideas.KINDS, horizontal=True, key="idea_kind")
+        text = st.text_area("内容", max_chars=ideas.MAX_TEXT, height=160, key=f"idea_text_{n}",
+                            placeholder="例: 印を付けるボタンが、スマホだと押しにくい")
+        with_name = st.checkbox("利用者名も一緒に送る（入れなければ、名前なしで届きます）", key=f"idea_name_{n}")
+        go = st.form_submit_button("送る", type="primary")
+    st.caption("送った内容は、開発者が今後の改善のために読みます。返信はできません。30日の自動削除の対象ではなく、開発者が消すまで残ります。"
+               "対局相手の名前など、ほかの人の個人の情報は書かないでください。")
+    if go:
+        try:
+            ideas.send(user, kind, text, with_name, version.VERSION)
+        except ValueError as e:
+            st.error(str(e))
+        except Exception as e:
+            st.error(f"送れませんでした。時間をおいて、もう一度送ってください: {e}")
+        else:
+            ss.update(idea_sent=True, idea_n=n + 1)  # 欄の名前を変えて、送り終えた内容を空に戻す
+            st.rerun()
+
+
 def home():
     """初期画面。棋譜入力モードへの入口。"""
+    with st.expander(f"更新のお知らせ（v{version.VERSION}）"):
+        st.markdown("\n".join(f"- {n}" for n in version.NEWS))
     st.markdown("1. 棋譜を入力する（ファイルを読み込む、テキストを貼り付ける、盤面で1手ずつ指す）\n"
                 "2. 自分の手番を確かめ、自分の感覚で手に印を付ける（自分の手: 悪手だと思った／ほかにも指す手があった／好手だと思った、"
                 "相手の手: 悪手だと思った／予想外で驚いた／好手だと思った）\n"
@@ -530,6 +576,7 @@ def home():
     if st.session_state["src"]:
         with c2:
             resume_button(st.session_state["src"])
+    st.button("アイデア・感想を送る", key="idea_home", on_click=open_ideas)
     games = sorted(history(), key=lambda h: h["game_id"], reverse=True)
     st.markdown(f"#### 保存した対局（{len(games)}局）")
     if st.session_state.get("open_error"):
@@ -831,6 +878,9 @@ def kifu_zone():
 if st.session_state["mode"] == "home":
     home()
     stop()
+if st.session_state["mode"] == "idea":
+    idea_page()
+    stop()
 if st.session_state["mode"] == "input" or not st.session_state["src"]:
     kifu_zone()
     stop()
@@ -1122,6 +1172,7 @@ if not st.session_state["revealed"]:
     with c_board:
         ply = board_view()
     with c_form:
+        mascot_says(*mascot.asking(ply, bool(ply) and mine(ply), ply in marks, len(marks)))  # 解析結果は渡さない
         if ply == 0:
             st.info("手を進めて、印を付ける手を選んでください。「次 ▶」かキーボードの → で進みます。")
         else:
@@ -1384,6 +1435,13 @@ def line_dialog():
 # スマホの幅では Streamlit が横並びを縦に積むので、局面図 → AIエージェント → 表 の順になる
 if st.session_state.get("coach_pick") is not None:  # 講評の「N手目」が押された（手を選ぶ欄を描く前に移す）
     st.session_state["mark_ply"] = st.session_state.pop("coach_pick")
+mascot_says(*mascot.overall(gap))
+found = mascot.stamps(gap)
+if found and regret.has_marks(gap):  # 印を付けずに進んだときは、気づけたかどうかを言えないので出さない
+    st.markdown(f"**自分の悪手候補 {len(found)}手のうち、自分で気づけた手: {sum(s['noticed'] for s in found)}手**")
+    st.html(mascot.stamps_html(found))
+    st.caption("解析を見る前に「悪手だと思った」印を付けていた手に、花丸が付きます（決まった規則で、AIの判断ではありません）。"
+               + ("この対局は、解析結果を見たあとで印を付け直しています。" if src.get("redone") else ""))
 top_l, right = st.columns([3, 2], gap="large")
 bottom = st.container()
 with bottom:
@@ -1486,6 +1544,9 @@ with bottom:
         st.caption("形勢グラフ、AIエージェントの講評の「N手目」、または下の表（ラベルごとのふりかえり・悪手候補）の行を押すと、"
                    "その手の局面を表示します。グラフの縦線が表示中の手です。")
         shown = board_view()
+        said = mascot.for_move(gap, shown)
+        if said:
+            mascot_says(*said)
         r = next((r for r in rows if r["ply"] == shown), None)
         if r:
             st.caption(f'エンジンの判定: {regret.verdict(r)}（勝率の下落 {r["winrate_drop"]:.0%}）　'
@@ -1590,6 +1651,7 @@ with right:
             st.rerun()
 
     if st.session_state["chat"]:
+        mascot_says("read", "ここから下は、AI（Gemini）が書いた講評です。勝率などの数字は、将棋エンジンの結果をもとにしています。")
         # 講評の「N手目」を押すと、横の局面図をその手にする。局面図で選んでいる手に触れている段落には色が付く
         ev = coach_text(messages=coach_view.messages(st.session_state["chat"], len(kifu.moves), REVIEW, COACH_ERROR),
                         current=cur_ply(), key="coach_text", default=None)

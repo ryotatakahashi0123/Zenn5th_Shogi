@@ -82,6 +82,8 @@ gcloud run deploy shogi-web --image "${IMG}/shogi-web:latest" --region "$REGION"
   --service-account "$WEB_SA" --allow-unauthenticated --session-affinity \
   --cpu 1 --memory 1Gi --concurrency 80 --min-instances 0 --max-instances 1 --timeout 3600 \
   --set-env-vars "ENGINE_URL=${ENGINE_URL},BUCKET=${BUCKET},GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=global,GOOGLE_GENAI_USE_VERTEXAI=TRUE,COACH_MODEL=gemini-3.8-flash"
+# deploy/update.sh で版を切り替えたあとは、公開URLが特定の版に固定されている。ここでは最新の版に向け直す
+gcloud run services update-traffic shogi-web --region "$REGION" --to-latest
 
 echo
 echo "公開URL: $(gcloud run services describe shogi-web --region "$REGION" --format 'value(status.url)')"
