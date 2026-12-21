@@ -732,25 +732,36 @@ def confirm_delete():
 
 
 def idea_page():
-    """アイデア・感想を送る画面。保存は shogi_coach/ideas.py。付けた印や解析結果には触らない。"""
+    """アイデア・感想を送る画面（アンケート。設問は ideas.QUESTIONS）。保存は shogi_coach/ideas.py。付けた印や解析結果には触らない。"""
     ss = st.session_state
     st.markdown("#### アイデア・感想を送る")
     st.button("◀ 元の画面に戻る", on_click=lambda: ss.update(mode=ss.get("idea_back") or "home"))
     if ss.get("idea_sent"):
         mascot_says("match", "ありがとうございます。受け取りました。")
     else:
-        mascot_says("ask", "使ってみて、どう思った？　短いひとことでも大丈夫です。")
+        mascot_says("ask", "将棋をあまり知らない方の感想も、大歓迎です。（約3分）")
     n = ss.get("idea_n", 0)
-    with st.form("idea", clear_on_submit=False):  # 送れなかったとき、書いた内容を消さない
-        kind = st.radio("種類", ideas.KINDS, horizontal=True, key="idea_kind")
-        text = st.text_area("内容", max_chars=ideas.MAX_TEXT, height=160, key=f"idea_text_{n}",
-                            placeholder="例: 印を付けるボタンが、スマホだと押しにくい")
+    raw = {}
+    with st.form("idea", clear_on_submit=False):  # 送れなかったとき、答えた内容を消さない
+        for i, (key, form, title, options, must) in enumerate(ideas.QUESTIONS, 1):
+            label, k = f"**{i}. {title}**" + ("（必須）" if must else ""), f"idea_{key}_{n}"
+            if form == "one":
+                raw[key] = st.radio(label, options, index=None, key=k)
+            elif form == "scale":
+                raw[key] = st.radio(label, ideas.SCALE, index=None, horizontal=True, key=k,
+                                    captions=[options[0], "", "", "", options[1]])
+            elif form == "many":
+                st.markdown(label)
+                raw[key] = [o for m, o in enumerate(options) if st.checkbox(o, key=f"{k}_{m}")]
+                raw["good_other"] = st.text_input("その他の内容", max_chars=ideas.MAX_TEXT, key=f"{k}_other")
+            else:
+                raw[key] = st.text_area(label, max_chars=ideas.MAX_TEXT, height=100, key=k)
         with_name = st.checkbox("利用者名も一緒に送る（入れなければ、名前なしで届きます）", key=f"idea_name_{n}")
         go = st.form_submit_button("送る", type="primary")
     st.caption("開発者だけが読みます。返信はできません。ほかの人の名前などは書かないでください。")
     if go:
         try:
-            ideas.send(user, kind, text, with_name, version.VERSION)
+            ideas.send_survey(user, raw, with_name, version.VERSION)
         except ValueError as e:
             st.error(str(e))
         except Exception as e:
@@ -783,7 +794,7 @@ def admin_page():
     with t1:
         c1, c2 = st.columns(2)
         want = c1.selectbox("状態", ["すべて"] + ideas.STATUS, key="admin_status")
-        kind = c2.selectbox("種類", ["すべて"] + ideas.KINDS, key="admin_kind")
+        kind = c2.selectbox("種類", ["すべて", ideas.SURVEY] + ideas.KINDS, key="admin_kind")
         shown = [r for r in rows if want in ("すべて", state(r)) and kind in ("すべて", r.get("kind"))]
         if rows:
             st.download_button("すべての意見をダウンロード（CSV）", ideas.to_csv(rows), key="admin_csv", mime="text/csv", on_click="ignore",
