@@ -17,6 +17,8 @@
 """
 from __future__ import annotations
 
+from .kifu_analysis import mate_note
+
 # 原因の選択肢（複数選べる。どのラベルでも任意）。将棋として妥当かは発案者が確認する（仕様書 05 の U-13）
 CAUSE_TAGS = ["読み抜け", "形勢判断の誤り", "焦り・早指し", "時間不足", "定跡・形を知らなかった",
               "詰みの見落とし", "相手の好手に気づかなかった", "欲張り", "手拍子", "その他"]
@@ -158,7 +160,7 @@ def _engine(r: dict) -> dict:
     return {"ply": r["ply"], "side": r["side"], "move_jp": r["move_jp"], "label": r["label"],
             "winrate_drop": r["winrate_drop"], "best_before_jp": r["best_before_jp"],
             "was_best": r["move_usi"] == r["best_before_usi"],
-            "good": bool(r.get("good")), "good_gap": r.get("good_gap", 0.0)}
+            "good": bool(r.get("good")), "good_gap": r.get("good_gap", 0.0), "mate_note": mate_note(r)}
 
 
 def verdict(m: dict) -> str:

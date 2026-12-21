@@ -12,6 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 MATE_CP = 30000  # 詰みを評価値に換算するときの値
+# 解析用の設定。どの起動のしかたでも同じにする。
+# ConsiderationMode（検討モード）: 置換表に当たっても読み筋を途中で切らない。
+ANALYSIS_OPTIONS = {"FV_SCALE": 24, "BookFile": "no_book", "ConsiderationMode": "true"}
 
 
 @dataclass
@@ -101,16 +104,12 @@ class UsiEngine:
                 self._send(f"setoption name MultiPV value {multipv}")
                 self._multipv = multipv
             self._send(cmd)
-            self._send(f"go byoyomi {byoyomi_ms}")
+            # byoyomi だと、エンジンが通信の遅れの見込み（NetworkDelay2 = 1120ミリ秒）を引くため、
+            # 400ミリ秒でも1000ミリ秒でも約100ミリ秒しか読まない。movetime なら指定した長さだけ読む
+            self._send(f"go movetime {byoyomi_ms}")
             lines = self._read_until("bestmove", timeout=byoyomi_ms / 1000 + self.timeout)
-
-        # multipv番号ごとに最後（=最も深い）の info を残す
-        by_pv: dict[int, dict] = {}
-        for line in lines:
-            if line.startswith("info ") and " score " in line and " pv " in line:
-                d = _parse_info(line)
-                by_pv[d.get("multipv", 1)] = d
         bm = lines[-1].split()
+        by_pv = pick_infos(lines, bm[1])
         cands = [self._result(cmd, by_pv[k]) for k in sorted(by_pv)]
         best = by_pv.get(1, {})
         res = self._result(cmd, best)
@@ -142,6 +141,35 @@ class UsiEngine:
         self.close()
 
 
+def pick_infos(lines: list[str], bestmove: str) -> dict[int, dict]:
+    """候補手の番号（multipv）ごとに、最後の（= 最も深い）確定した読みを選ぶ。
+
+    lowerbound / upperbound の行は「これ以上」「これ以下」という途中の値で、評価値としては使えない。確定した行が無いときだけ使う。
+    1番目だけは、最後に最善手が入れ替わって確定する前に時間が来ることがあるので、確定した行が bestmove と違う手なら、
+    bestmove の最後の行を使う（値と手が食い違わないように）。
+    """
+    exact: dict[int, dict] = {}
+    last: dict[int, dict] = {}
+    of_best = None
+    for line in lines:
+        if not (line.startswith("info ") and " score " in line and " pv " in line):
+            continue
+        d = _parse_info(line)
+        k = d.get("multipv", 1)
+        last[k] = d
+        if not d.get("bound"):
+            exact[k] = d
+        if k == 1 and d["pv"][:1] == [bestmove]:
+            of_best = d
+    out = {**last, **exact}
+    if 1 in out and out[1]["pv"][:1] != [bestmove] and of_best:
+        out[1] = of_best
+        # 2番目が同じ手のままなら、1番目だった手と入れ替わったということ
+        if 2 in out and out[2]["pv"][:1] == [bestmove] and 1 in exact:
+            out[2] = exact[1]
+    return out
+
+
 def _parse_info(line: str) -> dict:
     t = line.split()
     d: dict = {}
@@ -158,7 +186,7 @@ def _parse_info(line: str) -> dict:
                 d["mate"] = int(val) if val.lstrip("+-") else (1 if val.startswith("+") else -1)
             i += 3
             if i < len(t) and t[i] in ("lowerbound", "upperbound"):
-                i += 1
+                d["bound"] = t[i]; i += 1
         elif k == "pv":
             d["pv"] = t[i + 1:]; break
         else:

@@ -3,11 +3,11 @@
 会話は、regret.compare の結果（印とエンジンの判定）から、決まった文を選んで組み立てる。数字と最善手は解析の行から写すだけ。
 4人は利用者の印を見て話すだけで、利用者の代わりに印や感想を付けない。
 解析結果を含むので、talk・overall_talk・move_talk は印の入力を完了したあとの画面だけで使う。
-絵は assets/cast/<人>_<表情>.png（無ければ .svg）、声はブラウザーの読み上げ機能（assets/talk/index.html）。
+絵は assets/cast/<人>_<表情>.png（無ければ .svg）。無ければ4人ともロゴ（mascot.LOGO）。AIが作った仮の絵は v1.3.1 で外した。
+声はブラウザーの読み上げ機能（assets/talk/index.html）。
 """
 from __future__ import annotations
 
-import base64
 from collections import Counter
 from pathlib import Path
 
@@ -189,15 +189,10 @@ def move_talk(gap: dict, ply: int, mode: str = DEFAULT_MODE) -> list[dict]:
 
 
 def image_uri(who: str, face: str) -> str:
-    """絵を画面に埋め込む形にする。<人>_<表情> が無ければ <人>（1枚だけの絵）を使い、どちらも無ければ空。"""
+    """絵を画面に埋め込む形にする。<人>_<表情> が無ければ <人>（1枚だけの絵）、どちらも無ければロゴを使う。"""
     if who not in CAST or face not in FACES:
         raise ValueError(f"知らない人か表情です: {who} {face}")
-    for stem in (f"{who}_{face}", who):
-        for ext, mime in mascot.TYPES:
-            f = DIR / (stem + ext)
-            if f.is_file():
-                return f"data:{mime};base64," + base64.b64encode(f.read_bytes()).decode("ascii")
-    return ""
+    return mascot.embed([DIR / f"{who}_{face}", DIR / who])
 
 
 def payload(lines: list[dict]) -> dict:

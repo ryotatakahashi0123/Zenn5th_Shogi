@@ -224,7 +224,7 @@ def _facts(m: dict) -> list[tuple[str, str]]:
 
 
 def _answer_facts(m: dict) -> list[tuple[str, str]]:
-    actual = f'{m["side"]}{m["move_jp"]}（{verdict(m)}、勝率の下落 {pct(m["winrate_drop"])}）'
+    actual = f'{m["side"]}{m["move_jp"]}（{verdict(m)}、勝率の下落 {pct(m["winrate_drop"])}）' + (f'。{m["mate_note"]}' if m.get("mate_note") else "")
     best_line = [("最善手からの読み筋", m["best_line"])] if m.get("best_line") else []
     alt = [("迷った別の読み", alts_mod.describe(a)) for a in m.get("alts", [])]
     if m["was_best"]:

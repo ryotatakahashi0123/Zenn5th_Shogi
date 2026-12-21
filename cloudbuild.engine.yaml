@@ -1,0 +1,14 @@
+# 将棋エンジン（shogi-engine）のイメージだけをビルドする（deploy/update.sh engine から使う）
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "engine_service/Dockerfile",
+           "-t", "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/shogi-engine:${_TAG}", "."]
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/shogi-engine:${_TAG}
+substitutions:
+  _REGION: asia-northeast1
+  _REPO: shogi
+  _TAG: latest
+options:
+  machineType: E2_HIGHCPU_8   # やねうら王のビルドを速くする
+timeout: 1800s
