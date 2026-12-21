@@ -52,6 +52,16 @@ def get(path: str) -> bytes | None:
     return f.read_bytes() if f.is_file() else None
 
 
+def delete(path: str) -> None:
+    """1つ消す。無ければ何もしない。"""
+    if BUCKET:
+        blob = _gcs().blob(path)
+        if blob.exists():
+            blob.delete()
+    else:
+        (DATA_DIR / path).unlink(missing_ok=True)
+
+
 def ls(prefix: str) -> list[str]:
     """prefix で始まるものの一覧（保存先の中での位置）。"""
     if BUCKET:

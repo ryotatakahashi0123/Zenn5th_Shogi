@@ -139,8 +139,7 @@ def signup_page():
         birth = birth_input("生年月日（パスワードを忘れたときの確認に使います）")
         code = st.text_input("登録の合言葉", type="password") if auth.SIGNUP_CODE else ""
         go = st.form_submit_button("登録する", type="primary", use_container_width=True)
-    st.caption("パスワードと生年月日そのものは保存しません（照合用のハッシュだけを保存します）。"
-               "パスワードを忘れたときは、ログイン画面の「パスワードを忘れた」から、利用者名と生年月日で新しいパスワードに初期化できます。")
+    st.caption("パスワードと生年月日は、読めない形で保存します。忘れたときは、生年月日で初期化できます。")
     if go:
         try:
             st.session_state["user"] = auth.register(name, password, confirm, code, birth)
@@ -161,8 +160,7 @@ def reset_page():
         password = st.text_input("新しいパスワード", type="password", help=f"{auth.MIN_SIGNUP_PASSWORD}文字以上")
         confirm = st.text_input("新しいパスワード（確認）", type="password")
         go = st.form_submit_button("パスワードを初期化する", type="primary", use_container_width=True)
-    st.caption("利用者名と、登録したときの生年月日が一致すれば、パスワードを新しいものに変えます。"
-               "生年月日を登録していない利用者は、ここでは初期化できません（ログインしたあと、左の欄の「生年月日を登録する」で登録できます）。")
+    st.caption("登録した生年月日と合えば、新しいパスワードに変わります。生年月日が未登録だと使えません。")
     if go:
         try:
             auth.reset_password(name, birth, password, confirm)
@@ -238,8 +236,7 @@ def confirm_side():
     n = len(ss.get("marks", {}))
     kept = (ss.get("side_stash") or {}).get(new) or {}
     st.write(f"自分の手番を **{old}** から **{new}** に変えますか？")
-    st.write(f"変えると、{old}として付けた印（{n}件）" + ("と入力途中の内容" if any(has_input(d) for d in (ss.get("drafts") or {}).values()) else "")
-             + f"は、いったん画面から外れます。消えるわけではありません。{old}に戻せば、元どおり表示されます。")
+    st.write(f"{old}の印（{n}件）は隠れますが、消えません。{old}に戻すと、また出ます。")
     st.write(f"以前に{new}として付けた印（{len(kept.get('marks', {}))}件）があるので、それを表示します。" if kept.get("marks")
              else f"{new}として、印を最初から付けます。")
     b1, b2 = st.columns(2)
@@ -251,6 +248,17 @@ def open_ideas():
     """アイデア・感想の画面を開く（いまの画面を覚えておき、送ったあとで戻れるようにする）。"""
     ss = st.session_state
     ss.update(idea_back=ss.get("mode", "home"), idea_sent=False, mode="idea")
+
+
+def admin_user() -> bool:
+    """管理画面を開ける利用者か。ボタンの表示用に、ログイン中は覚えておく（画面を開くときは、保存先で確かめ直す）。"""
+    ss = st.session_state
+    if "is_admin" not in ss:
+        try:
+            ss["is_admin"] = auth.is_admin(user)
+        except Exception:
+            return False
+    return ss["is_admin"]
 
 
 def load_prefs() -> dict:
@@ -371,6 +379,9 @@ with st.sidebar:
               disabled=st.session_state.get("mode", "home") == "home")
     st.button("アイデア・感想を送る", key="idea_side", on_click=lambda: open_ideas(), use_container_width=True,
               disabled=st.session_state.get("mode") == "idea")
+    if admin_user():
+        st.button("管理画面", key="admin_side", icon=":material/admin_panel_settings:", use_container_width=True,
+                  on_click=lambda: st.session_state.update(mode="admin"), disabled=st.session_state.get("mode") == "admin")
     st.button("ログアウト", on_click=logout, use_container_width=True)
     birth_section()
     st.markdown("---")
@@ -654,8 +665,7 @@ def idea_page():
                             placeholder="例: 印を付けるボタンが、スマホだと押しにくい")
         with_name = st.checkbox("利用者名も一緒に送る（入れなければ、名前なしで届きます）", key=f"idea_name_{n}")
         go = st.form_submit_button("送る", type="primary")
-    st.caption("送った内容は、開発者が今後の改善のために読みます。返信はできません。30日の自動削除の対象ではなく、開発者が消すまで残ります。"
-               "対局相手の名前など、ほかの人の個人の情報は書かないでください。")
+    st.caption("開発者だけが読みます。返信はできません。ほかの人の名前などは書かないでください。")
     if go:
         try:
             ideas.send(user, kind, text, with_name, version.VERSION)
@@ -666,6 +676,85 @@ def idea_page():
         else:
             ss.update(idea_sent=True, idea_n=n + 1)  # 欄の名前を変えて、送り終えた内容を空に戻す
             st.rerun()
+
+
+def admin_page():
+    """管理画面: 届いた意見（状態・メモ・削除・CSV）と、利用者の数。管理者だけ。利用者の棋譜や印の中身は出さない。"""
+    ss = st.session_state
+    st.markdown("#### 管理画面")
+    try:
+        users = auth.load_users()
+        if not auth.is_admin(user, users):  # ボタンが出ていなくても、ここで必ず確かめる
+            st.error("この画面は、管理者だけが開けます。")
+            return
+        rows = ideas.load_all()[::-1]  # 新しい順
+    except Exception as e:
+        st.error(f"読み込めませんでした: {e}")
+        return
+    state = lambda r: r.get("status") or ideas.STATUS[0]
+    st.button("新しく届いたものを読み込む", key="admin_reload", icon=":material/refresh:")
+    m = st.columns(4)
+    for col, name in zip(m, ideas.STATUS):
+        col.metric(f"意見（{name}）", f"{sum(state(r) == name for r in rows)}件")
+    m[3].metric("登録している利用者", f"{len(users)}人", help=f"画面から登録できる上限は{auth.MAX_USERS}人です。")
+    t1, t2, t3 = st.tabs([f"届いた意見（{len(rows)}）", "利用者", "パスワードを変える"])
+    with t1:
+        c1, c2 = st.columns(2)
+        want = c1.selectbox("状態", ["すべて"] + ideas.STATUS, key="admin_status")
+        kind = c2.selectbox("種類", ["すべて"] + ideas.KINDS, key="admin_kind")
+        shown = [r for r in rows if want in ("すべて", state(r)) and kind in ("すべて", r.get("kind"))]
+        if rows:
+            st.download_button("すべての意見をダウンロード（CSV）", ideas.to_csv(rows), key="admin_csv", mime="text/csv", on_click="ignore",
+                               file_name=f"ideas_{datetime.now(JST):%Y%m%d}.csv", icon=":material/table_view:")
+        if not shown:
+            st.info("意見はありません。" if not rows else "この条件に合う意見はありません。")
+        for r in shown[:100]:
+            p = r["path"]
+            with st.container(border=True):
+                st.caption(f'{str(r.get("at", ""))[:16].replace("T", " ")}　{r.get("kind", "")}　v{r.get("version", "")}　'
+                           f'{r.get("user") or "名前なし"}　【{state(r)}】')
+                st.text(r.get("text", ""))  # 書かれた内容は、記号や HTML として解釈しない
+                with st.form(f"idea_{p}", border=False):
+                    a, b = st.columns([1, 2])
+                    new = a.selectbox("状態", ideas.STATUS, index=ideas.STATUS.index(state(r)) if state(r) in ideas.STATUS else 0, key=f"st_{p}")
+                    memo = b.text_input("管理用のメモ（利用者には見えません）", value=r.get("memo", ""), max_chars=ideas.MAX_MEMO, key=f"memo_{p}")
+                    save = st.form_submit_button("状態とメモを保存する")
+                try:
+                    if save:
+                        ideas.update(p, new, memo)
+                        st.rerun()
+                    if ss.get("idea_delete") == p:
+                        st.warning("この意見を消しますか？　元に戻せません。")
+                        y, n = st.columns(2)
+                        if y.button("消す", key=f"danger_yes_{p}", use_container_width=True):
+                            ideas.delete(p)
+                            ss["idea_delete"] = None
+                            st.rerun()
+                        n.button("やめる", key=f"no_{p}", on_click=lambda: ss.update(idea_delete=None), use_container_width=True)
+                    else:
+                        st.button("消す", key=f"danger_idea_{p}", on_click=lambda p=p: ss.update(idea_delete=p))
+                except Exception as e:
+                    st.error(f"保存できませんでした: {e}")
+        if len(shown) > 100:
+            st.caption(f"新しい100件を表示しています（全部で{len(shown)}件）。残りは CSV で見られます。")
+    with t2:
+        st.dataframe(pd.DataFrame([{"利用者名": u, "管理者": "○" if v.get("admin") else ""} for u, v in sorted(users.items())]),
+                     hide_index=True, use_container_width=True)
+        st.caption("パスワードは管理者にも分かりません。棋譜や印は表示しません。")
+    with t3:
+        with st.form("admin_pw", clear_on_submit=True):
+            old = st.text_input("いまのパスワード", type="password")
+            p1 = st.text_input(f"新しいパスワード（{auth.MIN_SIGNUP_PASSWORD}文字以上）", type="password")
+            p2 = st.text_input("新しいパスワード（確認）", type="password")
+            go = st.form_submit_button("変える", type="primary")
+        if go:
+            try:
+                auth.change_password(user, old, p1, p2)
+                st.success("パスワードを変えました。次のログインから、新しいパスワードを使ってください。")
+            except ValueError as e:
+                st.error(str(e))
+            except Exception as e:
+                st.error(f"変えられませんでした: {e}")
 
 
 def home():
@@ -703,9 +792,7 @@ def home():
     if st.session_state.get("delete"):
         confirm_delete()
     if games:
-        st.caption("開くと、保存した解析結果・印・AIエージェントとのやり取りをそのまま表示します（解析はやり直しません）。"
-                   "ふりかえりノートのPDFも、そこからダウンロードできます。"
-                   + ("保存から30日たった対局は自動的に削除されます。" if storage.BUCKET else ""))
+        st.caption("開くと、保存したときの結果がそのまま出ます。" + ("30日で自動的に消えます。" if storage.BUCKET else ""))
     st.markdown("#### これまでの記録")
     agg = learn.aggregate(history())
     if not agg["games"]:
@@ -733,9 +820,7 @@ def home():
         st.table(pd.DataFrame([{"段階": p, "悪手候補の割合": pct(agg["bad_rate_by_phase"][p]),
                                 "悪手候補 / 指した手": f'{agg["bad_by_phase"][p]} / {agg["moves_by_phase"][p]}手'}
                                for p in learn.PHASES]).set_index("段階"))
-    st.caption("保存に同意した対局だけを、決まった規則で数えています（AIの判断ではありません）。段階は、その対局の手数を3等分した"
-               "序盤・中盤・終盤です。AIエージェントは、この記録を見てふりかえりを書きます。"
-               + ("保存から30日たった対局は、記録からも消えます。" if storage.BUCKET else ""))
+    st.caption("保存した対局だけを数えています。段階は、手数を3等分したものです。" + ("30日たつと消えます。" if storage.BUCKET else ""))
     trend_section()
 
 
@@ -812,9 +897,7 @@ def entry_board() -> bool:
     turn = 0 if board.turn == cshogi.BLACK else 1
     sel, promo = ss["entry_sel"], ss["entry_promo"]
     goals = entry.targets(board, sel) if sel else set()
-    st.caption("動かす駒を押し、次に行き先のマスを押すと1手進みます（持ち駒は盤の上下のボタン）。"
-               "赤いマスが選んだ駒、緑のマスが行き先です。指せる手だけ入力できます。平手のみ。"
-               "指し終えたら「投了」を押すと、そこまでの棋譜でふりかえりを始めます。")
+    st.caption("駒を押して、行き先を押します。終わったら「投了」。平手だけです。")
 
     def hand(side):
         return [{"key": key, "label": sym + (str(n) if n > 1 else ""), "enabled": side == turn,
@@ -896,8 +979,7 @@ def confirm_save():
                      help="ログアウトするまで、この確認を出さずに保存しないで進めます。"):
             st.session_state["no_save_ok"] = True
             go(False)
-        st.caption("保存しない場合、棋譜と結果は保存先に書き込みません。解析のあいだだけ処理用のメモリで扱い、ログアウトするか画面を閉じると消えます。"
-                   "AIエージェントには、指し手とエンジンの数値を送ります（対局者名は送りません）。")
+        st.caption("保存しない棋譜は、画面を閉じると消えます。AIには指し手と数値だけを送り、対局者名は送りません。")
 
 
 def keep_always():
@@ -955,11 +1037,9 @@ def kifu_zone():
                     key="always_box", on_change=keep_always,
                     help="入れておくと、次にログインしたときも、上の同意のチェックが最初から入ります。外せば元に戻ります。")
         with st.expander("保存するものと、消えるまでの期間"):
-            st.caption("同意した場合だけ、棋譜（対局者名を含みます）、付けた印とコメント、解析結果、AIエージェントとのやり取りを保存します。"
-                   "保存した対局は「保存した対局」からいつでも開き直せ、「これまでの記録」にも数えられます。"
-                   + ("保存したものは30日で自動的に削除されます。" if storage.BUCKET else
-                      f"保存先はこのコンピューターの {storage.where()} フォルダーで、自動では削除されません。")
-                   + "同意しなくても、すべての機能を使えます。一度保存したものを、この画面から取り消すことはできません。")
+            st.caption("棋譜（対局者名を含む）・印・コメント・結果・AIとのやり取りを保存します。"
+                   + ("30日で自動的に消えます。" if storage.BUCKET else f"保存先は {storage.where()} で、自動では消えません。")
+                   + "保存しなくても、全部の機能を使えます。")
     start = st.button("この棋譜でふりかえりを始める", key="big_begin", type="primary", use_container_width=True,
                       help="まず自分の感覚で手に印を付けます。解析は裏で先に進めておきます。")
     b1, b2 = st.columns(2)
@@ -1001,6 +1081,9 @@ if st.session_state["mode"] == "home":
 if st.session_state["mode"] == "idea":
     idea_page()
     stop()
+if st.session_state["mode"] == "admin":
+    admin_page()
+    stop()
 if st.session_state["mode"] == "input" or not st.session_state["src"]:
     kifu_zone()
     stop()
@@ -1018,8 +1101,7 @@ with h3:
 if src["save_error"]:
     st.caption(f"棋譜の保存に失敗しました（ふりかえりは続けられます）: {src['save_error']}")
 elif src["saved"]:
-    st.caption("この対局は、同意にもとづいて保存しています" + ("（30日で自動的に削除されます）。" if storage.BUCKET else "。")
-               + "最初の画面の「保存した対局」から、解析結果をいつでも開き直せます。")
+    st.caption("保存済み" + ("（30日で消えます）" if storage.BUCKET else ""))
 
 # ---- 1. 6つのラベルの印（本人の感覚。エンジンやAIは代わりに付けない） ----
 # 答えを見ながらでは学習にならないので、入力を完了するまで解析結果を見せない（解析も始めない）。
@@ -1063,8 +1145,7 @@ def close_later():
 
 @st.dialog("ふりかえりをやり直す", dismissible=False)
 def confirm_redo():
-    st.write("印の入力からやり直します。エンジンの解析結果は残しますが、AIエージェントとのやり取りは消えます。"
-             "すでに解析結果を見ているので、この対局には「解析結果を見たあとで印を付け直した」と記録します。")
+    st.write("印を付け直します。解析結果は残り、AIとのやり取りは消えます。「結果を見たあとの印」と記録します。")
 
     def redo(keep):
         ss = st.session_state
@@ -1139,8 +1220,7 @@ def board_view() -> int:
     if ply in marks:
         st.caption(f'★ この手には印を付けています（{mark_label(ply)}）')
     st.image(board_svg(kifu, ply), width=460)
-    st.caption((f"{move_text(ply)} を指した局面です（色の付いたマスがこの手）。" if ply else "対局開始の局面です。")
-               + "キーボードの ← → でも手を送れます。")
+    st.caption(f"{move_text(ply)} を指した局面" if ply else "開始の局面")
     return ply
 
 
@@ -1215,8 +1295,7 @@ def alt_editor(p):
         last = before.move_from_usi(ed["moves"][-1])
     else:
         last = kifu.moves[p - 2] if p > 1 else None
-    st.caption(f"{move_text(p)} を指す直前の局面です。実戦の手のかわりに迷った手から、"
-               f"{alts.MAX_ALT_PLIES}手まで指せます（相手の応手も入れられます）。1つの印に{alts.MAX_ALTS}つまで。")
+    st.caption(f"{move_text(p)} の直前の局面です。迷った手から、{alts.MAX_ALT_PLIES}手まで指せます（{alts.MAX_ALTS}つまで）。")
     ev = board_input(svg=entry.board_svg(board, last, sel, goals), geom=entry.GEOM, top=hand(1), bottom=hand(0),
                      locked=bool(promo) or full, key=f"alt_board_{p}", default=None)
     if ev and ev.get("n") != ss.get(f"alt_seen_{p}"):  # 盤が押された（同じ知らせを2回処理しない）
@@ -1286,11 +1365,8 @@ if not st.session_state["revealed"]:
     st.radio("あなたは先手ですか、後手ですか？", list(regret.SIDES), horizontal=True, key="side_confirm",
              on_change=request_side, args=("side_confirm",), format_func=lambda k: f'{"☗" if k == "先手" else "☖"}{k}（{kifu.names[0 if k == "先手" else 1] or k}）')
     with st.expander("印の付け方"):
-        st.caption("自分の手には「悪手だと思った／ほかにも指す手があった／好手だと思った」、相手の手には"
-               "「悪手だと思った／予想外で驚いた／好手だと思った」の印を付けられます。印は気になった手にだけ付ければよく、"
-               "「特に何も思わなかった」のままの手は「印なし」です。原因・コメント・迷った別の読みは、どれも任意です。"
-               "解析結果は、入力を完了してから表示します。"
-               + ("エンジンの解析は、裏で先に進めています。" if ms else "思考時間が0なので、エンジンの解析はしません（印とコメントだけを記録します）。"))
+        st.caption("気になった手だけに印を付けます。答えは、終わるまで出ません。"
+               + ("" if ms else "思考時間が0なので、解析はしません。"))
     c_board, c_form = st.columns([1, 1], gap="large")
     with c_board:
         ply = board_view()
@@ -1330,8 +1406,7 @@ if not st.session_state["revealed"]:
                 st.caption("入力途中です（別の手に移っても残ります）。下のボタンを押すと印になります。")
             kind = None if kind == NO_MARK else kind
             if kind is None:
-                st.caption("気になった手だけ、上でラベルを選んで印を付けます。「特に何も思わなかった」の手は、そのまま次の手へ進んでかまいません。"
-                           + ("この手の印を外すときは、下の「この手の印を取り消す」を押してください。" if ply in marks else ""))
+                st.caption("気になった手だけ、ラベルを選んでください。")
             if st.button("印を更新する" if ply in marks else "この印を付ける", key="mark_go", type="primary", disabled=kind is None,
                          use_container_width=True):
                 try:
@@ -1353,8 +1428,7 @@ if not st.session_state["revealed"]:
             marks_table()
         st.divider()
         if pending():
-            st.warning("入力途中で、まだ印になっていない手があります: " + "、".join(f"{p}手目" for p in pending())
-                       + "。印にするには、その手で「この印を付ける」を押してください。")
+            st.warning("まだ印になっていない手: " + "、".join(f"{p}手目" for p in pending()))
         # いちばん目立つボタンは1つにする。入力途中の手があるあいだは「この印を付ける」のほうを目立たせる
         if st.button("入力を完了して解析結果を見る" if ms else "入力を完了して記録する", key="big_reveal",
                      type="secondary" if pending() else "primary", use_container_width=True):
@@ -1369,9 +1443,7 @@ if not st.session_state["revealed"]:
             else:
                 st.session_state["confirm"] = {"how": "close"}
             st.rerun()
-        st.caption("完了すると、6つのラベルごとに、エンジンの解析結果（悪手候補と好手候補、その後の読み筋）とあなたの印を並べて表示し、"
-                   "AIエージェントのふりかえりも自動で始めます。"
-                   + ("" if marks else "印が無いまま進むこともできます。"))
+        st.caption("終えると、答え合わせが始まります。" + ("" if marks else "印が無くても進めます。"))
     stop()
 
 # ---- 2. エンジン解析の結果を受け取る（解析は裏で進めてある。印の入力が終わったので、ここから結果を見せる） ----
@@ -1573,8 +1645,7 @@ def line_dialog():
     st.image(position_svg(steps[i]["sfen"], steps[i]["move_usi"], steps[i]["before"]), width=460)
     st.markdown("　".join((f"**[{k}] {s['move_jp']}**" if k == i else f"[{k}] {s['move_jp']}")
                          for k, s in enumerate(steps) if k))
-    st.caption("色の付いたマスが、いま指した手です。読み筋は、エンジンが読んだ想定手順です（その先の展開の一例。最大12手）。"
-               "読み筋の続きをエンジンで読んでいる途中なら、閉じて開き直すと伸びていることがあります。")
+    st.caption("エンジンが読んだ想定手順です（最大12手）。")
 
 
 # PC では、上段の左に形勢グラフと局面図、右にAIエージェントを並べ、表はその下に全幅で置く（発案者の指示 2026-10-14。空白を作らない）。
@@ -1599,14 +1670,12 @@ if ov["moves"]:
         for m in ov["mates"]:
             st.markdown(f"- **{m['ply']}手目**: {m['note']}（エンジンが見つけた手順。最短とは限りません）")
         if ov["rechecked"]:
-            st.caption(f"判定が変わりうる{ov['rechecked']}手は、{RECHECK_TIMES}倍の時間で読み直して確かめています（相手の手も含む）。"
-                       "数字は、エンジンによる参考値です。")
+            st.caption(f"差が出た{ov['rechecked']}手は、{RECHECK_TIMES}倍の時間で確かめました。数字は参考値です。")
 found = mascot.stamps(gap)
 if found and regret.has_marks(gap):  # 印を付けずに進んだときは、気づけたかどうかを言えないので出さない
     st.markdown(f"**自分の悪手候補 {len(found)}手のうち、自分で気づけた手: {sum(s['noticed'] for s in found)}手**")
     st.html(mascot.stamps_html(found))
-    st.caption("解析を見る前に「悪手だと思った」印を付けていた手に、花丸が付きます（決まった規則で、AIの判断ではありません）。"
-               + ("この対局は、解析結果を見たあとで印を付け直しています。" if src.get("redone") else ""))
+    st.caption("答えを見る前に気づけた手に、花丸が付きます。" + ("（印は付け直したものです）" if src.get("redone") else ""))
 top_l, top_r = st.columns([3, 2], gap="large")
 with top_r:  # 局面図の隣で、感想戦とAIエージェントを切り替える（会話の「N手目の局面を見る」を押すと、隣の図が動く）
     with st.container(key="right_tabs"):
@@ -1614,7 +1683,7 @@ with top_r:  # 局面図の隣で、感想戦とAIエージェントを切り替
 with talk_tab:
     talk(cast.talk(mode, gap, regret.has_marks(gap), sum(r["side"] == my_side and r["move_usi"] == r["best_before_usi"] for r in rows)),
          "talk_all", links=True)
-    st.caption("この会話は、あなたの印と将棋エンジンの結果から、決まった文を選んで作っています（AIが書いた文章ではありません）。")
+    st.caption("決まった文から選んでいます。AIの文章ではありません。")
 right = ai_tab.container(key="ai_review")  # AI（Gemini）が書いた部分は青
 takeout = st.container(border=True)  # ダウンロードの欄。中身は、ノートを作ったあとで入れる
 bottom = st.container()
@@ -1657,12 +1726,10 @@ with bottom:
                     st.button("読み筋を盤で見る", key=f'lp_{sec["key"]}_{m["ply"]}', on_click=open_lines, args=(m["ply"],),
                               help="最善手・実戦の手からの読み筋を、ポップアップで1手ずつ盤で確かめます。")
             if shown_items:
-                st.caption("表の行を押すと、その手の局面を上の局面図に出します。読み筋は、エンジンが読んだ想定手順です（その先の展開の一例。最大12手）。")
+                st.caption("行を押すと、上の局面図に出ます。")
             if good_sec:
-                st.caption(f"好手候補は、エンジンの最善手を指し、次善手なら勝率が{GOOD_GAP:.0%}以上低かった手です。"
-                           "取り返すしかない局面の当然の手も入ります。")
-    st.caption("区分は決まった規則で分けています（AIの判断ではありません）。勝率の下落は指した側から見た値で、"
-               "エンジンによる参考値です。思考時間が短いと変わることがあります。")
+                st.caption(f"好手候補 = 最善手で、次善手より勝率が{GOOD_GAP:.0%}以上高い手")
+    st.caption("勝率の下落は、指した側から見た参考値です。AIの判断ではありません。")
 
     if alts.lines_of(list(marks.values())):
         st.markdown("#### 迷った別の読み")
@@ -1688,8 +1755,7 @@ with bottom:
                                                for stp in a.get("steps", [])]),
                                  hide_index=True, use_container_width=True,
                                  column_config={"勝率の下落": st.column_config.NumberColumn(format="percent")})
-            st.caption("勝率は、印を付けた手を指す側から見た値です。読みの終わりの局面をエンジンで読み、実戦の手の後の局面と比べています"
-                       f"（差が{alts.CLOSE:.0%}未満なら「同じくらい」。決まった規則で、AIの判断ではありません）。")
+            st.caption(f"勝率は、印を付けた手を指す側から見た値です。差が{alts.CLOSE:.0%}未満なら「同じくらい」。")
         alt_view()
 
     with top_l:
@@ -1718,8 +1784,7 @@ with bottom:
                         key="wr_chart", on_select=pick_point)
 
         st.markdown("#### 局面図")
-        st.caption("形勢グラフ、AIエージェントの講評の「N手目」、または下の表（ラベルごとのふりかえり・悪手候補）の行を押すと、"
-                   "その手の局面を表示します。グラフの縦線が表示中の手です。")
+        st.caption("グラフ・表・「N手目」を押すと、その局面が出ます。")
         shown = board_view()
         said = cast.move_talk(gap, shown, mode)
         if said:
@@ -1744,8 +1809,7 @@ with bottom:
                         open_lines(r["ply"])
                         st.rerun()
                 if not ext_missing() and (lines["best"] or lines["actual"]):
-                    st.caption("読み筋は、エンジンが読んだ想定手順です（その先の展開の一例）。短く途切れたときは、"
-                               "終わりの局面を読み直して続きをつなげています（最大12手）。")
+                    st.caption("エンジンが読んだ想定手順です（最大12手）。")
             line_view()
 
     st.markdown("#### 悪手候補")
@@ -1781,9 +1845,7 @@ with takeout:
                        file_name=f"{base_name}_analysis.csv", mime="text/csv", on_click="ignore", use_container_width=True)
     st.html(report.print_link(st.session_state["note"][2], "ノートを印刷する（新しいタブで開く）"), unsafe_allow_javascript=True)
     with st.expander("ノートに入るもの"):
-        st.caption("6つのラベルごとの表と局面図、形勢グラフをA4にまとめます。エンジンの最善手とその後の読み筋は、後ろのページに図つきの回答として載せます。"
-                   + ("AIエージェントのふりかえりも入っています。" if review else "AIエージェントにふりかえってもらうと、その文章も入ります。")
-                   + (f"AIエージェントへの質問と回答（{len(qa)}件）は末尾に入っています。" if qa else "AIエージェントへの質問と回答は、末尾に入ります。"))
+        st.caption("ラベルごとの表・局面図・形勢グラフ・回答" + ("・AIの講評" if review else "") + (f"・質問と回答（{len(qa)}件）" if qa else ""))
 
 if st.session_state.get("line_pop"):
     line_dialog()
@@ -1791,8 +1853,7 @@ if st.session_state.get("line_pop"):
 # ---- 3. AIエージェント ----
 if not AI_READY:
     with right:
-        st.info("AIエージェントは、環境変数 GOOGLE_CLOUD_PROJECT（Google Cloud のプロジェクトID）が無いと使えません。"
-                "設定してからアプリを起動し直してください。エンジンの解析結果は、このまま使えます。")
+        st.info("いまはAIエージェントを使えません（GOOGLE_CLOUD_PROJECT が未設定）。解析結果は使えます。")
     stop()  # タブの外で止める（フッターのクレジットを、タブの中に隠さないため）
 with right:
     from shogi_coach.session import CoachSession
@@ -1830,11 +1891,10 @@ with right:
             st.rerun()
 
     if st.session_state["chat"]:
-        mascot_says("read", "ここから下は、AI（Gemini）が書いた講評です。勝率などの数字は、将棋エンジンの結果をもとにしています。")
+        mascot_says("read", "ここからは、AI（Gemini）の講評です。数字は将棋エンジンのものです。")
         wrote = src.get("ai_mode")
         if wrote in cast.MODES and wrote != talk_mode():
-            st.caption(f"この講評は「{cast.MODES[wrote][0]}」の書き方です。「{cast.MODES[talk_mode()][0]}」で書いてもらうには、"
-                       "下の「AIエージェントのふりかえりをやり直す」を押してください。")
+            st.caption(f"「{cast.MODES[wrote][0]}」の書き方です。変えるには、下の「やり直す」を押してください。")
         # 講評の「N手目」を押すと、横の局面図をその手にする。局面図で選んでいる手に触れている段落には色が付く
         ev = coach_text(messages=coach_view.messages(st.session_state["chat"], len(kifu.moves), REVIEW, COACH_ERROR),
                         current=cur_ply(), key="coach_text", default=None)
@@ -1842,7 +1902,7 @@ with right:
             st.session_state["coach_seen"] = ev["n"]
             st.session_state["coach_pick"] = int(ev["ply"])
             st.rerun()
-        st.caption("講評の「N手目」を押すと、局面図がその手に移ります。局面図で選んでいる手に触れている段落には色が付きます。")
+        st.caption("「N手目」を押すと、その局面が出ます。")
 
     @st.fragment(run_every=1.0 if job or auto_pending else None)
     def waiting():

@@ -2,7 +2,6 @@
 import pytest
 
 from shogi_coach import ideas, storage
-from tools import list_ideas
 
 
 @pytest.fixture(autouse=True)
@@ -45,4 +44,4 @@ def test_daily_limit_and_failed_save_is_not_counted(monkeypatch):
 
 
 def test_csv_cell_does_not_become_formula():
-    assert list_ideas.cell("=1+1") == "'=1+1" and list_ideas.cell("ふつう") == "ふつう"
+    assert ideas.cell("=1+1") == "'=1+1" and ideas.cell("ふつう") == "ふつう"

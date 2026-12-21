@@ -34,6 +34,9 @@
   判定のしきい値は変えていない。精度は `tools/bench_accuracy.py` で測る。`ENGINE_REV` は解析のしかたの版（`result.json` の `engine_rev`）
 - **AIの文章の検証**（v2.0.0）: `fact_check.py`（純粋関数）を `CoachSession.ask` が呼ぶ。指し手と割合が道具の結果に無ければ1回書き直させ、
   残れば講評の末尾に注記する。数字の使い方の間違い（別の手の説明に使うなど）は、手数の書かれた行でしか見つけられない
+- **管理画面**（v2.1.0、発案者の指示 2026-12-21）: `app.admin_page`。管理者は `auth/users.json` の `admin: true`（`tools/add_user.py --admin` だけが付ける）。
+  画面を開くたびに保存先で確かめる。利用者の棋譜・印は出さない。管理者の名前やパスワードをコード・文書に書かない。
+  意見が届くと `ideas.send` が `idea_received` をログに出し、Cloud Monitoring がメールを送る（設定は `deploy/notify.sh`。宛先は引数で渡し、リポジトリに書かない）
 - **音声**: 音声ファイルは同梱しない（`tests/test_audio.py`）。足すときは `THIRD_PARTY_LICENSES.md` の「音声」に入手元とライセンスを書く
 - **色の役割**（発案者の指示 2026-12-21。GitHub のデザインに寄せる話は白紙）: オレンジ・赤 = ソフト（エンジンと決まった規則）、青 = AI（Gemini）が書いた部分だけ、
   緑 = ダウンロードだけ。`style.py` と `.streamlit/config.toml`。AIの部分は `st.container(key="ai_...")` に入れる
