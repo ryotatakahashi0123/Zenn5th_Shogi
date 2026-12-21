@@ -7,7 +7,7 @@
 | Cちゃん | `girl` |
 | Dくん | `boy` |
 | A先生 | `teacher_f` |
-| Bさん | `teacher_m` |
+| B先生 | `teacher_m` |
 
 表情は `smile`（ふつう）、`happy`（うれしい）、`think`（考えている）、`surprise`（驚いている）の4つで、`girl_smile.png` のように付けます。
 
