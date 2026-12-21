@@ -59,3 +59,26 @@ def test_page_is_only_for_admin(app):  # noqa: F811
     at.run()
     key(at, "admin_side")
     assert not at.exception and any("字を大きく" in t.value for t in at.text)
+
+
+def test_change_password_by_birthday():
+    auth.register("someone", "password1", "password1", birth=date(2000, 1, 1))
+    with pytest.raises(ValueError):
+        auth.change_password("someone", "", "newpass12", "newpass12", birth=date(2001, 1, 1))
+    auth.change_password("someone", "", "newpass12", "newpass12", birth=date(2000, 1, 1))
+    assert auth.login("someone", "newpass12") and auth.has_birth("someone")
+    auth.add_user("nobirth", "password1")  # 生年月日が未登録なら、生年月日では変えられない
+    with pytest.raises(ValueError):
+        auth.change_password("nobirth", "", "newpass12", "newpass12", birth=date(2000, 1, 1))
+
+
+def test_password_form(app):  # noqa: F811
+    auth.add_user("tester", "password1", birth=date(2000, 1, 1))
+    at = app.run()
+    at.radio(key="pw_by").set_value("いまのパスワード").run()
+    for t, v in zip([t for t in at.text_input if t.label in ("いまのパスワード", "もう一度") or t.label.startswith("新しい")][:3],
+                    ("password1", "newpass12", "newpass12")):
+        t.input(v)
+    next(b for b in at.button if b.label == "変える").click()
+    at.run()
+    assert not at.exception and auth.login("tester", "newpass12")

@@ -103,17 +103,18 @@ def is_admin(name: str, users: dict | None = None) -> bool:
     return (load_users() if users is None else users).get(name, {}).get("admin") is True
 
 
-def change_password(name: str, old: str, new: str, confirm: str, now: float | None = None) -> None:
-    """ログイン中の利用者が、パスワードを変える。いまのパスワードで本人を確かめる。"""
+def change_password(name: str, old: str, new: str, confirm: str, now: float | None = None, birth: date | None = None) -> None:
+    """ログイン中の利用者が、パスワードを変える。生年月日（birth を渡したとき）か、いまのパスワードで本人を確かめる。"""
     now = time.time() if now is None else now
     key = "change:" + name
     _locked(key, now)
     if new != confirm:
         raise ValueError("新しいパスワード（確認）が一致しません")
-    ok = name in (users := load_users()) and verify(users[name], old)
+    rec = load_users().get(name) or {}
+    ok = verify(rec.get("birth") or {}, birth_text(birth)) if birth else verify(rec, old)
     _count(key, ok, now)
     if not ok:
-        raise ValueError("いまのパスワードが違います")
+        raise ValueError("生年月日が違います" if birth else "いまのパスワードが違います")
     if new == name:
         raise ValueError("利用者名と同じパスワードにはできません")
     add_user(name, new, MIN_SIGNUP_PASSWORD)
