@@ -19,7 +19,7 @@ FACES = ["smile", "happy", "think", "surprise"]
 # pitch・rate は読み上げの声の高さと速さ
 CAST = {
     "teacher_f": {"name": "A先生", "pitch": 1.0, "rate": 1.0},
-    "teacher_m": {"name": "Bさん", "pitch": 0.6, "rate": 0.95},
+    "teacher_m": {"name": "B先生", "pitch": 0.6, "rate": 0.95},
     "girl": {"name": "Cちゃん", "pitch": 1.5, "rate": 1.08},
     "boy": {"name": "Dくん", "pitch": 1.2, "rate": 1.1},
 }

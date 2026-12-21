@@ -79,7 +79,7 @@ BAD_GAP = dict(match=[bad(15, 0.5, tags=["読み抜け"])], data_only=[bad(7, 0.
 
 
 def test_names_and_modes():
-    assert [c["name"] for c in cast.CAST.values()] == ["A先生", "Bさん", "Cちゃん", "Dくん"]
+    assert [c["name"] for c in cast.CAST.values()] == ["A先生", "B先生", "Cちゃん", "Dくん"]
     g = gap(**BAD_GAP)
     assert {s["who"] for s in cast.talk("teacher", g, True)} == {"teacher_f"}
     assert {s["who"] for s in cast.talk("praise", g, True)} == {"girl", "boy"}
