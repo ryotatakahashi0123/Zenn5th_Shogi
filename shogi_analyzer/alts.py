@@ -13,11 +13,12 @@ import re
 
 import cshogi
 
-from .kifu_analysis import THRESHOLDS, Kifu
+from .kifu_analysis import RECHECK_TIMES, THRESHOLDS, Kifu
 from .service import LINE_PLIES, board_after, extend_line, pv_jp
 
 MAX_ALTS = 3        # 1つの印に入れられる読みの数
 MAX_ALT_PLIES = 6   # 1つの読みの長さ（エンジンの解析は 読みの手数 + 1 回）
+MAX_MS = 4000       # 読みの1局面に使う時間の上限（ミリ秒）
 CLOSE = THRESHOLDS[-1][0]  # 実戦の手と比べて「同じくらい」とみなす勝率の差（緩手のしきい値と同じ 5%。仮の値）
 
 
@@ -70,17 +71,22 @@ def lines_of(marks: list[dict]) -> list[tuple[int, list[str]]]:
     return [(int(m["ply"]), list(a)) for m in marks for a in m.get("alts", [])]
 
 
+def read_ms(ms: int) -> int:
+    """読みの1局面に使う時間。比べる相手（実戦の手）は長く読み直してあることが多いので、同じ長さにそろえる（最長 MAX_MS）。"""
+    return max(ms, min(ms * RECHECK_TIMES, MAX_MS))
+
+
 def evaluate(client, kifu: Kifu, marks: list[dict], ms: int, cache: dict, cancel=lambda: False) -> dict:
     """まだ評価していない読みをエンジンで解析し、cache（key → 解析の行）に入れる。cache を返す。
 
-    client は analyze_game(kifu, ms) を持つもの（shogi_coach.engine_client）。1つ失敗しても、ほかの読みは続ける。
+    client は analyze_game(kifu, ms, recheck) を持つもの（shogi_coach.engine_client）。1つ失敗しても、ほかの読みは続ける。
     """
     for ply, line in lines_of(marks):
         k = key(ply, line)
         if k in cache or cancel():
             continue
         try:
-            rows = client.analyze_game(alt_kifu(kifu, ply, line), ms)["rows"]
+            rows = client.analyze_game(alt_kifu(kifu, ply, line), read_ms(ms), recheck=False)["rows"]
         except Exception as e:  # 失敗は失敗として残す（画面に出す）
             cache[k] = {"error": str(e)}
             continue

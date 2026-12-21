@@ -12,7 +12,7 @@ import cshogi
 import cshogi.KIF
 
 from .usi_engine import UsiEngine, AnalysisResult
-from .kifu_analysis import Kifu, MAX_PLIES, analyze_kifu, kif_move, validate_kifu, winrate
+from .kifu_analysis import Kifu, MAX_PLIES, analyze_kifu, kif_move, read_positions, validate_kifu, winrate
 
 DEEP_MS = 2000       # 深掘りの思考時間
 DEEP_MULTIPV = 3     # 深掘りで出す候補手の数
@@ -136,7 +136,7 @@ def extend_line(client, start_sfen: str, line: list[str], want: int = LINE_PLIES
         end.push(end.move_from_usi(line[-1]))
         if end.is_game_over():
             break
-        rows = client.analyze_game(Kifu(["", ""], before.sfen(), [before.move_from_usi(line[-1])]), ms)["rows"]
+        rows = client.analyze_game(Kifu(["", ""], before.sfen(), [before.move_from_usi(line[-1])]), ms, recheck=False)["rows"]
         more = legal_prefix(end, (rows[-1].get("pv") or "").split() if rows else [])
         if not more:
             break
@@ -158,7 +158,14 @@ def _cand(board: cshogi.Board, r: AnalysisResult, line: list[str] | None = None)
     }
 
 
-# ---------------- 公開する3機能 ----------------
+# ---------------- 公開する機能 ----------------
+
+def positions(engine: UsiEngine, kifu: Kifu, plies: list[int], ms: int = 400) -> dict:
+    """指定した局面（0 = 開始局面、n = n手目を指した後）を読む。全手解析を分けて並列に進めるための、いちばん小さい単位。"""
+    if any(not 0 <= n <= len(kifu.moves) for n in plies):
+        raise ValueError(f"手数は0〜{len(kifu.moves)}で指定してください")
+    return {"positions": read_positions(kifu, engine, plies, ms)}
+
 
 def analyze_game(engine: UsiEngine, kifu: Kifu, ms: int = 400) -> dict:
     rows = analyze_kifu(kifu, engine, ms)
@@ -177,13 +184,14 @@ def deep_dive(engine: UsiEngine, kifu: Kifu, ply: int, ms: int = DEEP_MS,
     cands = [_cand(board, c, extend_pv(engine, kifu.start_sfen, usi, c.pv)) for c in res.candidates if c.bestmove]
     actual_c = next((c for c in cands if c["move_usi"] == actual), None)
     if actual_c is None:
-        actual_c = _eval_move(engine, kifu.start_sfen, usi, board, actual, ms // 2)
+        actual_c = _eval_move(engine, kifu.start_sfen, usi, board, actual, ms)  # 候補手と同じ長さで読む（短いと不公平になる）
     return {
         "ply": ply,
         "side": mark(board),
         "actual": actual_c,
         "candidates": cands,
-        "loss_vs_best": round(cands[0]["winrate_for_mover"] - actual_c["winrate_for_mover"], 3) if cands else None,
+        # 別々に読むので、実戦の手のほうがわずかに良く出ることがある。そのときは「失っていない」とする
+        "loss_vs_best": max(0.0, round(cands[0]["winrate_for_mover"] - actual_c["winrate_for_mover"], 3)) if cands else None,
     }
 
 

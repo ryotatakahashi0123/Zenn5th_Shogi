@@ -29,7 +29,7 @@ class FakeClient:
     def __init__(self):
         self.calls = 0
 
-    def analyze_game(self, kifu, ms):
+    def analyze_game(self, kifu, ms, **kw):
         self.calls += 1
         b = cshogi.Board(kifu.start_sfen)
         for m in kifu.moves:

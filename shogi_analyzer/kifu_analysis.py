@@ -7,9 +7,10 @@ from __future__ import annotations
 import csv
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, asdict
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 import cshogi
 import cshogi.KIF
@@ -25,8 +26,15 @@ THRESHOLDS = [(0.20, "悪手"), (0.10, "疑問手"), (0.05, "緩手")]
 # 「その手でなければ損をしていた」局面に絞る。値は疑問手のしきい値に合わせた仮の値（発案者の確認待ち）
 GOOD_GAP = 0.10
 ANALYZE_MULTIPV = 2  # 次善手との差を出すため、全手解析では候補手を2つ読む
+# 確かめ直し: 短い読みで差が出た手だけ、指す前と指した後の局面を RECHECK_TIMES 倍の時間で読み直す。
+# 判定が変わりうる手（しきい値の少し下から）に時間を集めるため。範囲と倍率は仮の値（効果は tools/bench_accuracy.py で測れる）
+RECHECK_TIMES = 4
+RECHECK_DROP = 0.03   # 勝率の下落がこれ以上なら読み直す（緩手のしきい値 0.05 の少し下）
+RECHECK_GAP = 0.06    # 最善手を指していて、次善手との差がこれ以上なら読み直す（好手候補の 0.10 の少し下）
+RECHECK_ROUNDS = 2    # 読み直して新しく差が出た手も、もう1回だけ読み直す
+ENGINE_REV = 2        # 解析のしかたの版。保存した結果に付け、以前の解析（思考時間が効いていなかった）を見分ける
 MAX_PLIES = 400      # これより長い棋譜は受け付けない（解析時間の上限）
-PV_PLIES = 8         # 行に残す読み筋の長さ
+PV_PLIES = 12        # 行に残す読み筋の長さ（画面・ノートに出す長さ service.LINE_PLIES と同じ）
 
 
 def winrate(cp_sente: int) -> float:
@@ -58,18 +66,28 @@ class MoveRow:
     good_gap: float = 0.0     # 指す前の局面での、最善手と次善手の勝率の差（指す側から見た値。次善手が無ければ 0）
     good: bool = False        # 好手候補（最善手を指し、good_gap が GOOD_GAP 以上）
     best_pv: str = ""         # 指す前の局面での、最善手から始まる読み筋（USI、空白区切り）。pv は実戦の手の後の読み筋
+    rechecked: bool = False   # 指す前と指した後の局面を、長く読み直して確かめた手
+    mate_before: int | None = None  # 指す前の局面で見つかった詰み（指す側から見た値。正 = 相手を詰ませる手数、負 = 詰まされる）
+    mate_after: int | None = None   # 指した後の局面で見つかった詰み（同じく、指した側から見た値。0 = この手で詰ませて終わった）
 
 
 def is_good(played_best: bool, gap: float) -> bool:
     return played_best and gap >= GOOD_GAP
 
 
-def second_gap(result) -> float:
+def _cp(cand: dict) -> int:
+    """候補手の評価値（手番側から見た値）。詰みは ±MATE_CP。"""
+    if cand.get("mate") is not None:
+        return MATE_CP if cand["mate"] > 0 else -MATE_CP
+    return cand.get("cp") or 0
+
+
+def second_gap(pos: dict) -> float:
     """最善手と次善手の勝率の差（手番側から見た値）。次善手が無い局面（指せる手が1つ等）は 0。"""
-    c = result.candidates
-    if len(c) < 2 or not c[1].bestmove:
+    c = pos["cands"]
+    if len(c) < 2 or not c[1]["pv"]:
         return 0.0
-    return max(0.0, winrate(c[0].score_for_sente(True)) - winrate(c[1].score_for_sente(True)))
+    return max(0.0, winrate(_cp(c[0])) - winrate(_cp(c[1])))
 
 
 def decode_kifu(data: bytes) -> str:
@@ -134,54 +152,122 @@ def validate_kifu(kifu: Kifu):
         board.push(mv)
 
 
-def analyze_kifu(kifu: Kifu, engine: UsiEngine, byoyomi_ms: int = 500,
-                 progress: Callable[[int, int], None] | None = None) -> list[MoveRow]:
-    board = cshogi.Board(kifu.start_sfen)
-    usi_moves: list[str] = []
-    n = len(kifu.moves)
+# ---------------- 全手解析 ----------------
+# 1. 開始局面から最後の局面まで、全局面を同じ時間で読む
+# 2. 判定が変わりうる手だけ、指す前と指した後の局面を長く読み直す（確かめ直し）
+# 局面を読む部分（read）は差し替えられる。エンジンの窓口（shogi_coach.engine_client）は、局面を分けて並列に読む
 
-    # 0手目（開始局面）の解析
-    def analyze_current():
-        r = engine.analyze(f"sfen {kifu.start_sfen}", usi_moves, byoyomi_ms, multipv=ANALYZE_MULTIPV)
-        return r, r.score_for_sente(board.turn == cshogi.BLACK)
+def read_positions(kifu: Kifu, engine: UsiEngine, plies: Iterable[int], ms: int,
+                   progress: Callable[[], None] | None = None) -> dict[int, dict]:
+    """plies（0 = 開始局面、n = n手目を指した後）の局面を読み、手数 → 結果（JSON にできる dict）を返す。
 
-    before, before_eval = analyze_current()
+    後ろの局面から読む。先の局面を読んだ内容がエンジンの置換表に残り、手前の局面の読みに生きるため。
+    """
+    usi = [cshogi.move_to_usi(m) for m in kifu.moves]
+    out = {}
+    for n in sorted(set(plies), reverse=True):
+        r = engine.analyze(f"sfen {kifu.start_sfen}", usi[:n], ms, multipv=ANALYZE_MULTIPV)
+        out[n] = {"best": r.bestmove, "depth": r.depth,
+                  "cands": [{"cp": c.score_cp, "mate": c.score_mate, "pv": c.pv[:PV_PLIES]} for c in r.candidates]}
+        if progress:
+            progress()
+    return out
+
+
+def end_eval(kifu: Kifu) -> tuple[int, int] | None:
+    """エンジンで読まなくても決まる終わり方（詰み・千日手）を、(手数, 先手から見た評価値) で返す。無ければ None。"""
+    board, seen = cshogi.Board(kifu.start_sfen), Counter()
+    key = lambda: board.sfen().rsplit(" ", 1)[0]  # 手数を除いた局面
+    seen[key()] += 1
+    for n, mv in enumerate(kifu.moves, start=1):
+        board.push(mv)
+        seen[key()] += 1
+        sign = 1 if board.turn == cshogi.BLACK else -1
+        if board.is_game_over():  # 指せる手が無い = 手番の側の負け
+            return n, -MATE_CP * sign
+        if seen[key()] >= 4:  # 同じ局面が4回目。王手の連続なら、王手をかけていた側の負け
+            d = board.is_draw()
+            return n, {cshogi.REPETITION_WIN: MATE_CP, cshogi.REPETITION_LOSE: -MATE_CP}.get(d, 0) * sign
+    return None
+
+
+def build_rows(kifu: Kifu, positions: dict[int, dict], rechecked: Iterable[int] = ()) -> list[MoveRow]:
+    """局面ごとの読みの結果から、1手ごとの行を作る（決まった計算だけ。エンジンは呼ばない）。"""
+    board, deep, end = cshogi.Board(kifu.start_sfen), set(rechecked), end_eval(kifu)
+    top = lambda pos: pos["cands"][0] if pos["cands"] else {"cp": 0, "mate": None, "pv": []}
     rows: list[MoveRow] = []
     for i, mv in enumerate(kifu.moves, start=1):
-        mover_is_sente = board.turn == cshogi.BLACK
-        best_jp = _usi_to_jp(board, before.bestmove)
-        best_pv = before.pv[:PV_PLIES] if before.pv[:1] == [before.bestmove] else []
-        move_usi = cshogi.move_to_usi(mv)
-        move_jp = _usi_to_jp(board, move_usi)
-
+        before = positions[i - 1]
+        sign = 1 if board.turn == cshogi.BLACK else -1
+        first, move_usi, best = top(before), cshogi.move_to_usi(mv), before["best"]
+        row = dict(ply=i, side="▲" if sign == 1 else "△", move_usi=move_usi, move_jp=_usi_to_jp(board, move_usi),
+                   best_before_usi=best, best_before_jp=_usi_to_jp(board, best),
+                   best_pv=" ".join(first["pv"]) if first["pv"][:1] == [best] else "", mate_before=first["mate"])
+        before_eval = sign * _cp(first)
         board.push(mv)
-        usi_moves.append(move_usi)
-        if board.is_game_over():
-            after_eval = -MATE_CP if board.turn == cshogi.BLACK else MATE_CP
-            after = None
+        finished = bool(end) and end[0] == i
+        if finished:
+            after_eval, pv = end[1], []
+            row["mate_after"] = 0 if board.is_game_over() else None
         else:
-            after, after_eval = analyze_current()
-
-        sign = 1 if mover_is_sente else -1
-        drop = max(0, sign * (before_eval - after_eval))
+            after = top(positions[i])
+            after_eval, pv = -sign * _cp(after), after["pv"]
+            row["mate_after"] = -after["mate"] if after["mate"] is not None else None
         wr_drop = max(0.0, sign * (winrate(before_eval) - winrate(after_eval)))
-        label = next((lab for th, lab in THRESHOLDS if wr_drop >= th), "")
-        if move_usi == before.bestmove:
-            label = ""  # 最善手と一致したら印を付けない
         gap = second_gap(before)
         rows.append(MoveRow(
-            ply=i, side="▲" if mover_is_sente else "△", move_usi=move_usi, move_jp=move_jp,
-            eval_sente=after_eval, best_before_usi=before.bestmove, best_before_jp=best_jp,
-            winrate_sente=round(winrate(after_eval), 3),
-            eval_drop=drop, winrate_drop=round(wr_drop, 3), label=label, pv=" ".join(after.pv[:PV_PLIES]) if after else "",
-            good_gap=round(gap, 3), good=is_good(move_usi == before.bestmove, gap), best_pv=" ".join(best_pv),
+            **row, eval_sente=after_eval, winrate_sente=round(winrate(after_eval), 3),
+            eval_drop=max(0, sign * (before_eval - after_eval)), winrate_drop=round(wr_drop, 3),
+            # 最善手と一致したら印を付けない
+            label="" if move_usi == best else next((lab for th, lab in THRESHOLDS if wr_drop >= th), ""),
+            pv=" ".join(pv), good_gap=round(gap, 3), good=is_good(move_usi == best, gap),
+            rechecked=i - 1 in deep and (finished or i in deep),
         ))
-        if progress:
-            progress(i, n)
-        if after is None:
+        if finished:
             break
-        before, before_eval = after, after_eval
     return rows
+
+
+def suspects(rows: list[MoveRow]) -> set[int]:
+    """読み直す局面（指す前と指した後）。判定が付いた手と、少しの読み違いで判定が変わりうる手。"""
+    out = set()
+    for r in rows:
+        best = r.move_usi == r.best_before_usi
+        # 詰みがあった局面で最善手以外を指した手も、詰みを逃したかどうかを確かめる
+        if (r.good_gap >= RECHECK_GAP) if best else (r.winrate_drop >= RECHECK_DROP or r.mate_before is not None):
+            out |= {r.ply - 1, r.ply}
+    return out
+
+
+def analyze_with(kifu: Kifu, ms: int, read: Callable[[list[int], int], dict[int, dict]],
+                 recheck: bool = True) -> list[MoveRow]:
+    """全手解析。read(手数の並び, ミリ秒) が局面を読む。"""
+    end = end_eval(kifu)
+    last = end[0] - 1 if end else len(kifu.moves)
+    positions, deep = read(list(range(last + 1)), ms), set()
+    rows = build_rows(kifu, positions)
+    for _ in range(RECHECK_ROUNDS if recheck else 0):
+        todo = {n for n in suspects(rows) if n <= last} - deep
+        if not todo:
+            break
+        positions.update(read(sorted(todo), ms * RECHECK_TIMES))
+        deep |= todo
+        rows = build_rows(kifu, positions, deep)
+    return rows
+
+
+def analyze_kifu(kifu: Kifu, engine: UsiEngine, byoyomi_ms: int = 500, recheck: bool = True) -> list[MoveRow]:
+    return analyze_with(kifu, byoyomi_ms, lambda plies, ms: read_positions(kifu, engine, plies, ms), recheck)
+
+
+def mate_note(r: dict) -> str:
+    """詰みについての一言（決まった規則。手数はエンジンが見つけた手順の長さで、最短とは限らない）。無ければ空。"""
+    before, after = r.get("mate_before"), r.get("mate_after")
+    if before is not None and before > 0 and not (after is not None and after >= 0):
+        return f"相手の玉に{before}手の詰みがあった"
+    if after is not None and after < 0 and not (before is not None and before < 0):
+        return f"この手で、自分の玉に{-after}手の詰みが生じた"
+    return ""
 
 
 def write_csv(rows: list[MoveRow], path: str | Path):

@@ -11,7 +11,7 @@ import unicodedata
 import cshogi
 from google.adk.tools import ToolContext
 
-from shogi_analyzer.kifu_analysis import Kifu
+from shogi_analyzer.kifu_analysis import Kifu, mate_note
 from shogi_analyzer.regret import SECTIONS, has_marks, section_title
 from shogi_analyzer.service import kifu_from_usi, move_jp, _board_at
 from .engine_client import get_client
@@ -39,6 +39,7 @@ def analyze_game(tool_context: ToolContext) -> dict:
         result: 対局結果の手がかり（最終局面の勝率）。
         track: 1手ごとの "手数 指し手 先手勝率"。形勢の流れを読むのに使う。
         flagged: 勝率が大きく下がった手（悪手・疑問手・緩手）と、その局面の最善手。
+        mates: 詰みを逃した手と、自分の玉に詰みが生じた手（note はエンジンが見つけた詰み。手数は最短とは限らない）。
         good_moves: 好手候補（エンジンの最善手を指し、次善手なら勝率が大きく下がっていた手）と、次善手との勝率の差。
     """
     if "game" in tool_context.state:  # 画面側で解析済み、または2回目以降はキャッシュを返す
@@ -63,6 +64,7 @@ def summarize_game(rows: list[dict]) -> dict:
              "best_move": r["side"] + _strip(r["best_before_jp"])}
             for r in rows if r["label"]
         ],
+        "mates": [{"ply": r["ply"], "move": r["side"] + _strip(r["move_jp"]), "note": mate_note(r)} for r in rows if mate_note(r)],
         "good_moves": [
             {"ply": r["ply"], "move": r["side"] + _strip(r["move_jp"]),
              "winrate_gap_to_second_best": _pct(r.get("good_gap", 0.0))}
@@ -150,6 +152,8 @@ def summarize_regret(gap: dict) -> dict:
                "played_best_move": m["was_best"]}
         if m.get("good"):
             out.update(label="好手候補", winrate_gap_to_second_best=_pct(m["good_gap"]))
+        if m.get("mate_note"):
+            out["mate"] = m["mate_note"]
         if m.get("tags"):
             out["tags"] = m["tags"]
         if m.get("note"):

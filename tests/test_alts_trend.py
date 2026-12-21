@@ -30,7 +30,7 @@ class FakeEngine:
     def __init__(self, wr=(0.6, 0.55, 0.5)):
         self.wr, self.calls = list(wr), []
 
-    def analyze_game(self, kifu, ms):
+    def analyze_game(self, kifu, ms, **kw):
         self.calls.append(kifu)
         board, rows = cshogi.Board(kifu.start_sfen), []
         for i, m in enumerate(kifu.moves, start=1):

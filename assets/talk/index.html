@@ -60,8 +60,19 @@
     var local = v.filter(function (x) { return x.localService; });
     return local.length ? local : v;
   }
-  // 将棋の手を読みやすくする（「▲３四飛」の記号、「(28)」の元の位置は読まない）
-  function spoken(t) { return t.replace(/[▲△☗☖]/g, "").replace(/[（(]\d\d[）)]/g, "").replace(/%/g, "パーセント"); }
+  // 将棋の手を、将棋の読み方にする（「▲３四飛(24)」→「さんよん ひしゃ」）。記号と、元の位置「(28)」は読まない
+  var KANA = { "1": "いち", "2": "にい", "3": "さん", "4": "よん", "5": "ごお", "6": "ろく", "7": "なな", "8": "はち", "9": "きゅう" };
+  var PIECE = { "歩": "ふ", "香": "きょう", "桂": "けい", "銀": "ぎん", "金": "きん", "角": "かく", "飛": "ひしゃ", "玉": "ぎょく", "王": "おう", "と": "と",
+                "馬": "うま", "龍": "りゅう", "竜": "りゅう", "成香": "なりきょう", "成桂": "なりけい", "成銀": "なりぎん" };
+  var TAIL = { "成": " なり", "不成": " ならず", "打": " うつ" };
+  function kana(c) { return KANA[c] || KANA["一二三四五六七八九".indexOf(c) + 1] || KANA["１２３４５６７８９".indexOf(c) + 1] || c; }
+  function spoken(t) {
+    return t.replace(/[（(]\d\d[）)]/g, "")
+      .replace(/(?:([1-9１-９])([一二三四五六七八九])|同[ 　]*)(成香|成桂|成銀|歩|香|桂|銀|金|角|飛|玉|王|と|馬|龍|竜)(不成|成|打)?/g,
+        function (_, f, r, p, tail) { return (f ? kana(f) + kana(r) : "どう") + " " + PIECE[p] + (TAIL[tail] || ""); })
+      .replace(/[▲☗]/g, "先手、").replace(/[△☖]/g, "後手、")
+      .replace(/(\d+)手目/g, "$1 てめ").replace(/%/g, "パーセント");
+  }
   function speak(i, me) {
     if (me !== run) return;
     if (i >= lines.length) { stop(); return; }
@@ -80,7 +91,8 @@
     synth.cancel();
     run += 1; playing = true;
     $("play").textContent = "■ 止める";
-    $("note").textContent = "音量に気を付けてください。";
+    var first = voices()[0];  // だれの声かを示す（音声ファイルは持たず、端末かブラウザーの声をその場で使う）
+    $("note").textContent = "音量に気を付けてください。" + (first ? "声: " + first.name + (first.localService ? "（この端末の声）" : "（ブラウザーのオンラインの声）") : "");
     speak(0, run);
   });
   function render(args, theme) {

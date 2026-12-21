@@ -18,12 +18,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from shogi_analyzer.usi_engine import UsiEngine
+from shogi_analyzer.usi_engine import ANALYSIS_OPTIONS, UsiEngine
 from shogi_analyzer import service
 
 ENGINE_PATH = os.environ.get("ENGINE_PATH", "./engine/YaneuraOu")
 ENGINE_OPTIONS = {
-    "FV_SCALE": 24, "USI_Hash": int(os.environ.get("ENGINE_HASH_MB", "256")), "BookFile": "no_book",
+    **ANALYSIS_OPTIONS, "USI_Hash": int(os.environ.get("ENGINE_HASH_MB", "256")),
     "Threads": int(os.environ.get("ENGINE_THREADS", "2")),
 }
 
@@ -55,6 +55,12 @@ class GameIn(BaseModel):
     start_sfen: str = Field(max_length=200)
     moves: list[str] = Field(max_length=service.MAX_PLIES)
     ms: int = Field(400, ge=100, le=3000)
+
+
+class PositionsIn(GameIn):
+    """全手解析の一部。web 側が局面を束に分け、いくつかのインスタンスで並列に読む。"""
+    plies: list[int] = Field(min_length=1, max_length=64)
+    ms: int = Field(400, ge=100, le=12000)  # 確かめ直しは、思考時間（最大3000）の4倍まで
 
 
 class PositionIn(GameIn):
@@ -91,6 +97,12 @@ def healthz():
 def game(body: GameIn, request: Request):
     return _run("analyze_game", request, lambda: service.analyze_game(
         engine, service.kifu_from_usi(body.start_sfen, body.moves), body.ms))
+
+
+@app.post("/v1/positions")
+def positions(body: PositionsIn, request: Request):
+    return _run("positions", request, lambda: service.positions(
+        engine, service.kifu_from_usi(body.start_sfen, body.moves), body.plies, body.ms))
 
 
 @app.post("/v1/position")

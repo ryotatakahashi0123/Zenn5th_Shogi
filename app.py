@@ -30,9 +30,9 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from shogi_analyzer import (alts, cast, coach_view, credits, entry, learn, mascot, regret, report, style, thinking,
+from shogi_analyzer import (alts, cast, coach_view, credits, entry, learn, mascot, overview, regret, report, style, thinking,
                             version)
-from shogi_analyzer.kifu_analysis import GOOD_GAP, detect_format, load_kifu
+from shogi_analyzer.kifu_analysis import ENGINE_REV, GOOD_GAP, RECHECK_TIMES, detect_format, load_kifu, mate_note
 from shogi_analyzer.service import (board_svg, ext_key, extend_rows, line_positions, lines_jp, move_list, position_svg,
                                     sfen_svg)
 from shogi_coach import auth, ideas, storage
@@ -465,6 +465,7 @@ def save_game(user_, src_, ms_, my_side_, rows_, marks_, chat_, actions_, reveal
     storage.save_json(user_, src_["id"], "summary", {**summary, "label": src_["label"], "pending": not revealed})
     storage.save_json(user_, src_["id"], "result",
                       {"label": src_["label"], "ms": ms_, "my_side": my_side_, "rows": rows_, "marks": marks_,
+                       "engine_rev": 1 if src_.get("old_engine") else ENGINE_REV,
                        "chat": chat_, "actions": actions_, "revealed": revealed, "redone": bool(src_.get("redone")), "ai_mode": src_.get("ai_mode"),
                        "alt_eval": alt_rows_, "ext_lines": dict(ext_ or {})})
     if revealed:
@@ -479,11 +480,18 @@ def start_pipe(kifu_, key_, ms_, src_, user_, marks_, my_side_, alt_cache_, ext_
     alt_cache_: 迷った別の読みの評価を入れる場所（画面と同じもの。{"key", "rows", "busy"}）。
     """
     pipe = {"key": key_, "rows": None, "error": None, "analyzed": False, "marks": marks_, "my_side": my_side_,
-            "talk": talk_mode(), "coach": None, "job": None, "taken": False, "done": False, "cancel": False}
+            "talk": talk_mode(), "coach": None, "job": None, "taken": False, "done": False, "cancel": False,
+            "progress": None}
+    src_["old_engine"] = False  # ここから先は、いまの版の解析になる
+
+    def progress(n, total, again):
+        if pipe["cancel"]:  # 別の棋譜や思考時間に変わった。残りは読まない
+            raise RuntimeError("解析をやめました")
+        pipe["progress"] = (n, total, again)
 
     def work():
         try:
-            pipe["rows"] = get_client().analyze_game(kifu_, ms_)["rows"] if ms_ else []
+            pipe["rows"] = get_client().analyze_game(kifu_, ms_, progress=progress)["rows"] if ms_ else []
             if ms_ and AI_READY:
                 from shogi_coach.session import CoachSession
                 pipe["coach"] = CoachSession(kifu_, ms_, rows=pipe["rows"])
@@ -558,6 +566,8 @@ def open_game(game_id):
         src["pending_marks"] = list(res.get("marks", []))
         src["redone"] = bool(res.get("redone"))
         src["ai_mode"] = res.get("ai_mode")
+        # 2.0.0 より前の解析は、思考時間の設定が効かず、1手0.1秒ほどしか読んでいない。画面で知らせて、やり直せるようにする
+        src["old_engine"] = bool(res.get("rows")) and int(res.get("engine_rev", 1)) < ENGINE_REV
         if not done:
             src["summary"] = None  # 印を付け終えたら、結果を保存し直す
         ss["alt_cache"] = {"key": (digest, saved_ms), "rows": dict(res.get("alt_eval") or {}), "busy": False}
@@ -1378,7 +1388,10 @@ if st.session_state.get("key") != key:
         def wait_engine():
             if pipe["analyzed"] or pipe["error"]:
                 st.rerun()
-            st.info("将棋エンジンで全手を解析しています…（裏で進めているので、別の画面に移っても止まりません）")
+            n, total, again = pipe["progress"] or (0, 0, False)
+            what = "差が出た手を、長く読んで確かめ直しています" if again else "将棋エンジンで全手を解析しています"
+            st.progress(n / total if total else 0.0, text=f"{what}…" + (f"（{n} / {total}局面）" if total else ""))
+            st.caption("裏で進めているので、別の画面に移っても止まりません。")
         wait_engine()
         stop()
     st.session_state.update(key=key, rows=pipe["rows"], coach=pipe["coach"], chat=[], actions=[], saved=None, note=None,
@@ -1444,6 +1457,21 @@ if st.session_state.get("redo"):
     confirm_redo()
 if src.get("redone"):
     st.caption("この対局は、解析結果を見たあとで印を付け直しています。")
+
+
+def reanalyze():
+    """以前の版で解析した対局を、いまの解析でやり直す（印は残す。AIエージェントの講評も作り直す）。"""
+    ss = st.session_state
+    src.update(summary=None)
+    ss.update(key=None, pipe=None, alt_cache=None, ext_cache=None, chat=[], actions=[], job=None, coach=None, note=None)
+
+
+if src.get("old_engine"):
+    with st.container(border=True):
+        st.markdown("**この対局は、以前の版で解析しました。**　以前の版は、設定より短い時間（1手 約0.1秒）しか読んでいませんでした。"
+                    "やり直すと、判定が変わることがあります。")
+        st.button("新しい解析でやり直す（印は残ります）", key="reanalyze", on_click=reanalyze, type="primary",
+                  help="AIエージェントの講評と、質問・回答は消えて、講評は新しく作り直します。")
 
 if not rows:  # 思考時間 0。エンジンで解析せず、印とコメントだけを記録する
     st.markdown("#### 印の記録（エンジンの解析なし）")
@@ -1556,6 +1584,23 @@ if st.session_state.get("coach_pick") is not None:  # 講評の「N手目」が�
 st.html(style.legend_html(AI_READY))
 pick_talk("result")
 mode = talk_mode()
+ov = overview.summarize(rows, my_side)
+if ov["moves"]:
+    with st.container(border=True, key="overview"):
+        st.markdown("#### 対局のまとめ（自分の手）")
+        o1, o2, o3, o4 = st.columns(4)
+        o1.metric("最善手と同じ手", f"{ov['best_rate']:.0%}", help=f"{ov['moves']}手のうち{ov['best']}手")
+        o2.metric("1手あたりの勝率の下落", f"{ov['avg_loss']:.1%}", help="小さいほど、エンジンの最善手に近い指し方です。最善手と同じ手は0として平均しています。")
+        o3.metric("悪手候補", f"{ov['bad']}手", help="悪手・疑問手・緩手の合計です。")
+        o4.metric("いちばん響いた手", f"{ov['worst']['ply']}手目" if ov["worst"] else "なし",
+                  help=f"勝率が{ov['worst']['winrate_drop']:.0%}下がりました。" if ov["worst"] else None)
+        by = [f"{p} {v:.1%}" for p, v in ov["loss_by_phase"].items() if v is not None]
+        st.caption("段階ごとの、1手あたりの勝率の下落: " + "　".join(by))
+        for m in ov["mates"]:
+            st.markdown(f"- **{m['ply']}手目**: {m['note']}（エンジンが見つけた手順。最短とは限りません）")
+        if ov["rechecked"]:
+            st.caption(f"判定が変わりうる{ov['rechecked']}手は、{RECHECK_TIMES}倍の時間で読み直して確かめています（相手の手も含む）。"
+                       "数字は、エンジンによる参考値です。")
 found = mascot.stamps(gap)
 if found and regret.has_marks(gap):  # 印を付けずに進んだときは、気づけたかどうかを言えないので出さない
     st.markdown(f"**自分の悪手候補 {len(found)}手のうち、自分で気づけた手: {sum(s['noticed'] for s in found)}手**")
@@ -1602,7 +1647,7 @@ with bottom:
                 r_ = next((r for r in rows if r["ply"] == m["ply"]), None)
                 lines = lines_jp(kifu, r_, ext_cache["rows"]) if r_ else {"best": [], "actual": []}
                 st.markdown(f'**{m["ply"]}手目 {m["side"]}{m["move_jp"]}**（{m["group"] or "印"}・{regret.verdict(m)}、'
-                            f'勝率の下落 {m["winrate_drop"]:.0%}）')
+                            f'勝率の下落 {m["winrate_drop"]:.0%}）' + (f'　{m["mate_note"]}' if m.get("mate_note") else ""))
                 out = [f"- 最善手からの読み筋（{len(lines['best'])}手）: " + " ".join(lines["best"])] if lines["best"] else []
                 if lines["actual"] and not m["was_best"]:
                     out.append(f"- 実戦の手からの読み筋（{len(lines['actual'])}手）: " + " ".join(lines["actual"]))
@@ -1682,7 +1727,7 @@ with bottom:
         r = next((r for r in rows if r["ply"] == shown), None)
         if r:
             st.caption(f'エンジンの判定: {regret.verdict(r)}（勝率の下落 {r["winrate_drop"]:.0%}）　'
-                       f'エンジンの最善手: {r["side"]}{r["best_before_jp"]}')
+                       f'エンジンの最善手: {r["side"]}{r["best_before_jp"]}' + (f'　{mate_note(r)}' if mate_note(r) else ""))
             @st.fragment(run_every=1.0 if ext_missing() else None)
             def line_view():
                 if len(ext_cache["rows"]) != ext_done or (ext_missing() and not ext_cache["busy"]):

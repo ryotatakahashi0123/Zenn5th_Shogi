@@ -26,6 +26,15 @@
 - v1.3.1（発案者の指示 2026-12-21）: **AIで作ったキャラクターの絵は危ないので外した**。A先生・Bさん・Cちゃん・Dくんと案内役は、
   将棋の駒の上に丸で「将」と書いたロゴ（`assets/logo.svg`、`mascot.LOGO`）だけを出す。名前とセリフはそのまま。
   手書きの絵を `assets/cast/` / `assets/mascot/` に置けば差し替わる。**AIでキャラクターの絵を作り直さない**
+- v2.0.0（発案者の指示 2026-12-21「精度を上げられるだけ上げる」）: **以前の版は思考時間が効いていなかった**（`go byoyomi` から NetworkDelay2 の1.12秒が
+  引かれ、いつも約0.1秒）。`go movetime` に直した。**byoyomi に戻さない**。`usi_engine.pick_infos` は確定した値だけを使う。
+  全手解析は `kifu_analysis.analyze_with`: 全局面を読む →（`suspects` の手だけ）`RECHECK_TIMES` 倍で読み直す → `build_rows`（純粋関数）。
+  局面を読む部分だけを差し替える形で、`engine_client` が局面を束に分けて `/v1/positions` を並列に呼ぶ（`ENGINE_PARALLEL` = shogi-engine の max-instances）。
+  `/v1/game` は、画面を前の版に戻したときのために残している。詰みの逃しは `mate_note`、対局のまとめは `overview.py`。
+  判定のしきい値は変えていない。精度は `tools/bench_accuracy.py` で測る。`ENGINE_REV` は解析のしかたの版（`result.json` の `engine_rev`）
+- **AIの文章の検証**（v2.0.0）: `fact_check.py`（純粋関数）を `CoachSession.ask` が呼ぶ。指し手と割合が道具の結果に無ければ1回書き直させ、
+  残れば講評の末尾に注記する。数字の使い方の間違い（別の手の説明に使うなど）は、手数の書かれた行でしか見つけられない
+- **音声**: 音声ファイルは同梱しない（`tests/test_audio.py`）。足すときは `THIRD_PARTY_LICENSES.md` の「音声」に入手元とライセンスを書く
 - **色の役割**（発案者の指示 2026-12-21。GitHub のデザインに寄せる話は白紙）: オレンジ・赤 = ソフト（エンジンと決まった規則）、青 = AI（Gemini）が書いた部分だけ、
   緑 = ダウンロードだけ。`style.py` と `.streamlit/config.toml`。AIの部分は `st.container(key="ai_...")` に入れる
 - **書体**はユニバーサルデザインの BIZ UDPゴシック（`static/`、OFL 1.1）。色だけで区別せず、言葉や形も添える

@@ -59,7 +59,7 @@ class FakeEngine:
     def __init__(self):
         self.ms = []
 
-    def analyze_game(self, kifu, ms):
+    def analyze_game(self, kifu, ms, **kw):
         import cshogi
         from shogi_analyzer.service import move_list
         self.ms.append(ms)
@@ -119,3 +119,33 @@ def test_talk_mode_is_remembered(app):
     key(again, "big_start")
     assert again.radio(key="pick_talk_start").value == "praise"
     assert not again.exception
+
+
+def test_old_analysis_can_be_redone_with_marks_kept(app, monkeypatch):
+    """1.x の版で保存した対局を開くと、やり直すボタンが出る。押すと解析し直し、印は残る。"""
+    import time
+    from shogi_analyzer.kifu_analysis import ENGINE_REV
+    from shogi_coach import engine_client
+    fake = FakeEngine()
+    monkeypatch.setattr(engine_client, "get_client", lambda: fake)
+    from shogi_analyzer.kifu_analysis import load_kifu
+    rows = fake.analyze_game(load_kifu(KIF, "a.kif"), 400)["rows"]
+    fake.ms.clear()
+    storage.save_kifu("tester", "20261220-0123456789ab", "a.kif", KIF)
+    storage.save_json("tester", "20261220-0123456789ab", "summary", {"games": 1, "label": "a.kif", "pending": True})
+    old = {"label": "a.kif", "ms": 400, "my_side": "▲", "rows": rows, "marks": [{"ply": 15, "kind": "bad", "tags": [], "note": ""}],
+           "chat": [], "actions": [], "revealed": True}
+    storage.save_json("tester", "20261220-0123456789ab", "result", old)
+    at = app.run()
+    next(b for b in at.button if b.label in ("開く", "続ける")).click()
+    at.run()
+    assert not at.exception
+    key(at, "reanalyze")
+    for _ in range(20):
+        if at.session_state["key"]:  # 新しい解析を受け取った
+            break
+        time.sleep(0.2)
+        at.run()
+    assert not at.exception and fake.ms and 15 in at.session_state["marks"]
+    assert not any(b.key == "reanalyze" for b in at.button)
+    assert storage.load_game("tester", "20261220-0123456789ab")["result"]["engine_rev"] == ENGINE_REV
