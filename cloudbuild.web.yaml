@@ -1,0 +1,12 @@
+# 画面（shogi-web）のイメージだけをビルドする。将棋エンジンは作り直さない（deploy/update.sh から使う）
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "web.Dockerfile",
+           "-t", "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/shogi-web:${_TAG}", "."]
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/shogi-web:${_TAG}
+substitutions:
+  _REGION: asia-northeast1
+  _REPO: shogi
+  _TAG: latest
+timeout: 1200s

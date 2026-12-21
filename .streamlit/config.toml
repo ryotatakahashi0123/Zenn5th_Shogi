@@ -1,0 +1,43 @@
+# 色・形・書体（発案者の指示 2026-12-21）
+#   オレンジ・赤 = ソフト（将棋エンジンと決まった規則）がするふりかえりと、ふだんの操作
+#   青 = AI（Gemini）が書いた部分だけ
+#   緑 = ダウンロードだけ
+# 青と緑の指定は shogi_analyzer/style.py にある。ここの primaryColor は、ふだんの操作の色
+[server]
+enableStaticServing = true  # static/ のフォントを配る
+
+[theme]
+baseRadius = "12px"
+showWidgetBorder = true
+font = "BIZ UDPGothic, sans-serif"
+headingFont = "BIZ UDPGothic, sans-serif"
+
+[[theme.fontFaces]]
+family = "BIZ UDPGothic"
+url = "app/static/BIZUDPGothic-400.woff2"
+weight = 400
+
+[[theme.fontFaces]]
+family = "BIZ UDPGothic"
+url = "app/static/BIZUDPGothic-700.woff2"
+weight = 700
+
+[theme.light]
+primaryColor = "#c2410c"
+backgroundColor = "#fffdfa"
+secondaryBackgroundColor = "#fff3e8"
+textColor = "#2b211b"
+linkColor = "#9a3412"
+borderColor = "#e6d3c4"
+
+[theme.light.sidebar]
+backgroundColor = "#fff3e8"
+secondaryBackgroundColor = "#fffdfa"
+
+[theme.dark]
+primaryColor = "#db4f0b"
+backgroundColor = "#1b1512"
+secondaryBackgroundColor = "#2a201a"
+textColor = "#fbf1ea"
+linkColor = "#fdba74"
+borderColor = "#54443a"

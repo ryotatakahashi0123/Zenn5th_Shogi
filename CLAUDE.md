@@ -6,7 +6,28 @@
 この文書は、仕様書一式（Driveの `01`〜`10`、2026-10-10〜12 作成）の要約と、このリポジトリの現状をまとめたもの。
 **仕様書と現在のコードは構成が違う**（下の「仕様書との差」）。どちらに寄せるかは発案者が決める。勝手に作り替えない。
 
-## 期限と提出の決まり
+## いまの状態（2026-12-21）
+
+- 提出と、12/1 までの `main` の凍結期間は終わった。更新は Pull request で行い、`main` へ直接 push しない
+- 公開する版には番号を付ける（`shogi_analyzer/version.py` と `CHANGELOG.md`）。画面だけの更新は `deploy/update.sh` を使う
+- 説明書は `docs/01`〜`03`、どのAIにも共通の決まりは `AGENTS.md`、AIに渡す資料は `tools/make_ai_pack.py`
+- v1.1.0 で、案内役のキャラクター（`shogi_analyzer/mascot.py`、絵は `assets/mascot/`。いまの絵は仮）、花丸、アイデア・感想の受付
+  （`shogi_coach/ideas.py`、保存先は `ideas/`）を足した
+- v1.2.0（発案者の指示 2026-12-21）: 生徒2人と先生2人の感想戦（`shogi_analyzer/cast.py`、`assets/talk`、読み上げはブラウザーの機能。
+  規則で文を選び、AIは使わない。**絵は仮**）、画面の作り直し（`shogi_analyzer/style.py`、`.streamlit/config.toml`）、
+  思考時間は棋譜を入れるときに選び、サイドバーは「編集する」ボタン → 選ぶ → 確認の小窓（`app.ms_dialog`）。
+  思考時間はもう欄の値ではなく `session_state["ms"]` に持つ。結果の画面の右は「ふりかえり / AIエージェント」のタブ。
+  選択肢のはやい（200）・じっくり（1000）は**仮の値で、発案者の確認待ち**。下の節にある以前の画面の説明（スライダー、ボタンの名前や並び）より、ここを優先する
+
+- v1.3.0（発案者の指示 2026-12-21）: ふりかえりの相手を最初に選び、結果の画面でも変えられる（`cast.MODES` = all / teacher / praise。`app.pick_talk`、
+  利用者の設定 `prefs` の `talk_mode`）。AIエージェントの書き方も合わせる（`agent.STYLES`。口調だけで、数値・守ることは同じ。相手を変えても
+  Gemini を自動では呼び直さない）。ほめるモードでも、ほめるのは確かめられることだけで、悪手候補は隠さない。
+  名前は **A先生・Bさん・Cちゃん・Dくん**（発案者の指定。肩書きは表示しない）
+- **色の役割**（発案者の指示 2026-12-21。GitHub のデザインに寄せる話は白紙）: オレンジ・赤 = ソフト（エンジンと決まった規則）、青 = AI（Gemini）が書いた部分だけ、
+  緑 = ダウンロードだけ。`style.py` と `.streamlit/config.toml`。AIの部分は `st.container(key="ai_...")` に入れる
+- **書体**はユニバーサルデザインの BIZ UDPゴシック（`static/`、OFL 1.1）。色だけで区別せず、言葉や形も添える
+
+## 期限と提出の決まり（提出時の記録。期限は過ぎている）
 
 - **2026-10-14（水）に提出できる状態にする。** 締切は 10/15（木）23:59。ファイナリスト発表 10/28、最終ピッチ 12/1
 - 提出物: GitHubリポジトリの連携、デプロイURL、説明文、構成図、3分のデモ動画（YouTube）
@@ -254,7 +275,7 @@
 
 ```bash
 cd ~/zenn5th_shogi && . .venv/bin/activate
-python -m pytest -q                                  # 59件通ること
+python -m pytest -q                                  # 全部通ること（エンジンが無いときは test_engine_api.py と test_agent_flow.py が失敗する）
 export GOOGLE_CLOUD_PROJECT="${GOOGLE_CLOUD_PROJECT:-zenn5thshogi}"   # 無いとAIエージェントが出ない（下の注意）
 streamlit run app.py --server.port=8080 --server.enableCORS=false --server.enableXsrfProtection=false
 ```
@@ -300,7 +321,7 @@ streamlit run app.py --server.port=8080 --server.enableCORS=false --server.enabl
 - 対局相手の名前・ID、発案者自身の対局IDが入った生の棋譜を、リポジトリ・ログ・プロンプトの例・動画に出す。
   公開してよいのは匿名化したものだけ。対局者名・棋譜コメントはモデルに送らない
 - 秘密情報（トークン、パスワード）をコード・コミット・チャットに書く
-- `git push -f`、`main` への直接push、提出後の `main` の変更
+- `git push -f`、`main` への直接push
 - 請求・クーポンに関わる操作
 - 確認していない仕様を、確認したように書く（README・説明文・画面）
 

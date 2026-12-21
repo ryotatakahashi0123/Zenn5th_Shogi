@@ -12,6 +12,7 @@
 | Altair | 6.3.0 | BSD-3-Clause | https://github.com/vega/altair | pip 依存 |
 | ReportLab | 5.0.1 | BSD-3-Clause | https://www.reportlab.com/opensource/ | pip 依存 |
 | BIZ UDゴシック（フォント。PDFに埋め込む） | Regular / Bold | SIL Open Font License 1.1（`assets/fonts/OFL.txt`） | https://github.com/google/fonts/tree/main/ofl/bizudgothic | する（`assets/fonts/`。無改変） |
+| BIZ UDPゴシック（フォント。画面に使う） | Regular / Bold | SIL Open Font License 1.1（`static/OFL.txt`） | npm の @expo-google-fonts/biz-udpgothic（元: https://github.com/googlefonts/morisawa-biz-ud-gothic ） | する（`static/`。文字を減らして WOFF2 に変換） |
 | Agent Development Kit (google-adk) | 2.11.0 | Apache-2.0 | https://github.com/google/adk-python | pip 依存 |
 | google-cloud-storage / google-auth | 3.17.0 / 2.61.0 | Apache-2.0 | https://github.com/googleapis | pip 依存 |
 | FastAPI / uvicorn / httpx | 0.141.1 / 0.53.0 / 0.28.1 | MIT / BSD-3-Clause / BSD-3-Clause | PyPI | pip 依存 |

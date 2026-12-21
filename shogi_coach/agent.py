@@ -80,6 +80,21 @@ INSTRUCTION = """あなたは将棋の対局をふりかえるAIエージェン�
 - 短く、結論から答える。
 """
 
+# ふりかえりの相手（shogi_analyzer.cast.MODES）ごとの、書き方の指示。変えるのは口調と力点だけで、数値・判定・守ることは同じ
+STYLES = {
+    "all": "",
+    "teacher": "書き方: 落ち着いた先生の口調で、原因と次の課題をしっかり伝える。大事な順に並べ、ほめ言葉は短くする。",
+    "praise": ("書き方: いっしょに指す生徒のような明るい口調で、できたところをたくさんほめる。ほめるのは、ツールの結果か本人の印で確かめられることだけ。"
+               "悪手候補を良い手だと言ったり、勝率の下落を省いたりしない。悪手候補は、次に伸びるところとして伝える。"),
+}
+
+
+def with_style(prompt: str, mode: str) -> str:
+    """依頼文に、書き方の指示を足す（画面とノートには、足す前の依頼文を出す）。"""
+    style = STYLES.get(mode, "")
+    return f"{prompt}\n\n（{style}上の「絶対に守ること」はそのまま守る。）" if style else prompt
+
+
 # ---- 可観測性: ツール呼び出しを構造化ログ（Cloud Logging）に出す ----
 logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(message)s")
 _log = logging.getLogger("shogi-coach")
