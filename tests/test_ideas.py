@@ -45,3 +45,24 @@ def test_daily_limit_and_failed_save_is_not_counted(monkeypatch):
 
 def test_csv_cell_does_not_become_formula():
     assert ideas.cell("=1+1") == "'=1+1" and ideas.cell("ふつう") == "ふつう"
+
+
+FULL = {"exp": "ルールを知らない", "overall": 5, "clear": 3, "again": "ぜひ使いたい"}
+
+
+def test_survey_is_saved_with_columns():
+    ideas.send_survey("ryota", {**FULL, "good": ["画面が見やすかった"], "good_other": "=音声", "hard": " "}, version="2.4.0")
+    r = ideas.load_all()[0]
+    assert r["kind"] == ideas.SURVEY and r["user"] == "" and "hard" not in r["answers"]
+    assert "画面が見やすかった、その他（=音声）" in r["text"] and "5 / 5" in r["text"]
+    import csv
+    import io
+    head, row = csv.reader(io.StringIO(ideas.to_csv([r]).decode("utf-8-sig")))
+    assert dict(zip(head, row))["ふりかえり将棋の総合的な満足度を教えてください"] == "5"
+
+
+@pytest.mark.parametrize("bad", [{"exp": None}, {"overall": 6}, {"clear": None}, {"again": "無い答え"}, {"wish": "あ" * 1001}])
+def test_survey_bad_answers(bad):
+    with pytest.raises(ValueError):
+        ideas.send_survey("ryota", {**FULL, **bad})
+    assert ideas.load_all() == []

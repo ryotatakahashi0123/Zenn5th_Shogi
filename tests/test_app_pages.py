@@ -37,11 +37,14 @@ def test_home_idea_and_back(app):
     click(at, "アイデア・感想を送る")
     click(at, "送る")  # 空のままでは送れない
     assert at.error and not ideas.load_all()
-    at.text_area[0].input("ボタンを大きくしてほしい")
+    at.text_area[1].input("ボタンを大きくしてほしい")
+    for r, v in zip([r for r in at.radio if (r.key or "").startswith("idea_")], ("ルールを知らない", 5, 4, "ぜひ使いたい")):
+        r.set_value(v)
     click(at, "送る")
     assert not at.exception and not at.error
-    assert ideas.load_all()[0]["text"] == "ボタンを大きくしてほしい"
-    assert at.text_area[0].value == ""
+    a = ideas.load_all()[0]["answers"]
+    assert a == {"exp": "ルールを知らない", "overall": 5, "clear": 4, "wish": "ボタンを大きくしてほしい", "again": "ぜひ使いたい"}
+    assert at.text_area[1].value == ""
     click(at, "◀ 元の画面に戻る")
     assert at.session_state["mode"] == "home"
 
