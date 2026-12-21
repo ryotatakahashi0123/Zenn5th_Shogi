@@ -344,6 +344,34 @@ def ms_dialog():
     b2.button("やめる", key="ms_no", on_click=close, use_container_width=True)
 
 
+def password_section():
+    """パスワードを変える（全員）。生年月日を登録していれば生年月日で、なければいまのパスワードで確かめる。"""
+    try:
+        has = auth.has_birth(user)
+    except Exception:
+        return
+    with st.expander("パスワードを変える"):
+        by = st.radio("確かめる方法", ["生年月日", "いまのパスワード"], horizontal=True, key="pw_by") if has else "いまのパスワード"
+        with st.form("change_pw", clear_on_submit=True):
+            birth = birth_input() if by == "生年月日" else None
+            old = "" if by == "生年月日" else st.text_input("いまのパスワード", type="password")
+            p1 = st.text_input(f"新しいパスワード（{auth.MIN_SIGNUP_PASSWORD}文字以上）", type="password")
+            p2 = st.text_input("もう一度", type="password")
+            go = st.form_submit_button("変える", type="primary", use_container_width=True)
+        if not has:
+            st.caption("生年月日を登録すると、生年月日でも変えられます。")
+        if go:
+            try:
+                if by == "生年月日" and birth is None:
+                    raise ValueError("生年月日を入れてください")
+                auth.change_password(user, old, p1, p2, birth=birth)
+                st.success("変えました。次から新しいパスワードを使ってください。")
+            except ValueError as e:
+                st.error(str(e))
+            except Exception as e:
+                st.error(f"変えられませんでした: {e}")
+
+
 def birth_section():
     """生年月日の登録（パスワードを忘れたときの初期化に使う）。画面の登録より前の利用者も、ここで登録できる。"""
     try:
@@ -383,6 +411,7 @@ with st.sidebar:
         st.button("管理画面", key="admin_side", icon=":material/admin_panel_settings:", use_container_width=True,
                   on_click=lambda: st.session_state.update(mode="admin"), disabled=st.session_state.get("mode") == "admin")
     st.button("ログアウト", on_click=logout, use_container_width=True)
+    password_section()
     birth_section()
     st.markdown("---")
     # 保存した対局を開き直すとき、手番と思考時間をその対局のものに戻せるよう、値を session_state に持つ
@@ -697,7 +726,7 @@ def admin_page():
     for col, name in zip(m, ideas.STATUS):
         col.metric(f"意見（{name}）", f"{sum(state(r) == name for r in rows)}件")
     m[3].metric("登録している利用者", f"{len(users)}人", help=f"画面から登録できる上限は{auth.MAX_USERS}人です。")
-    t1, t2, t3 = st.tabs([f"届いた意見（{len(rows)}）", "利用者", "パスワードを変える"])
+    t1, t2 = st.tabs([f"届いた意見（{len(rows)}）", "利用者"])
     with t1:
         c1, c2 = st.columns(2)
         want = c1.selectbox("状態", ["すべて"] + ideas.STATUS, key="admin_status")
@@ -741,20 +770,6 @@ def admin_page():
         st.dataframe(pd.DataFrame([{"利用者名": u, "管理者": "○" if v.get("admin") else ""} for u, v in sorted(users.items())]),
                      hide_index=True, use_container_width=True)
         st.caption("パスワードは管理者にも分かりません。棋譜や印は表示しません。")
-    with t3:
-        with st.form("admin_pw", clear_on_submit=True):
-            old = st.text_input("いまのパスワード", type="password")
-            p1 = st.text_input(f"新しいパスワード（{auth.MIN_SIGNUP_PASSWORD}文字以上）", type="password")
-            p2 = st.text_input("新しいパスワード（確認）", type="password")
-            go = st.form_submit_button("変える", type="primary")
-        if go:
-            try:
-                auth.change_password(user, old, p1, p2)
-                st.success("パスワードを変えました。次のログインから、新しいパスワードを使ってください。")
-            except ValueError as e:
-                st.error(str(e))
-            except Exception as e:
-                st.error(f"変えられませんでした: {e}")
 
 
 def home():
