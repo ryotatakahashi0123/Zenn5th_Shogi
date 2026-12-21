@@ -37,7 +37,10 @@ def test_html_escapes_and_limits():
 
 def test_png_is_used_before_svg(tmp_path, monkeypatch):
     monkeypatch.setattr(mascot, "DIR", tmp_path)
-    assert mascot.image_uri("ask") == ""  # 絵が無くても止まらない
+    monkeypatch.setattr(mascot, "LOGO", tmp_path / "logo.svg")
+    assert mascot.image_uri("ask") == ""  # 絵もロゴも無くても止まらない
+    (tmp_path / "logo.svg").write_text("<svg>logo</svg>")
+    assert mascot.image_uri("ask") == mascot.embed([tmp_path / "x"])  # 絵が無ければロゴ
     (tmp_path / "ask.svg").write_text("<svg/>")
     assert "svg" in mascot.image_uri("ask")
     (tmp_path / "ask.png").write_bytes(b"x")

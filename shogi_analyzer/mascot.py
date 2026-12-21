@@ -2,7 +2,8 @@
 
 説明の文は、regret.compare の結果から決まった規則で選ぶ（AIは選ばない。数値も新しく作らない）。
 印の入力中は asking だけを使う。asking は解析結果を受け取らないので、答えが漏れることはない。
-絵は assets/mascot/<表情>.png（無ければ .svg）。手書きの絵に差し替える方法は assets/mascot/README.md。
+絵は assets/mascot/<表情>.png（無ければ .svg）。無ければロゴ（assets/logo.svg）を出す。
+AIが作った仮の絵は、v1.3.1 で発案者の指示により外した（assets/mascot/README.md）。
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from pathlib import Path
 from . import regret
 
 DIR = Path(__file__).resolve().parent.parent / "assets" / "mascot"
+LOGO = DIR.parent / "logo.svg"  # 将棋の駒の上に、丸で「将」と書いたもの。絵の無い人と表情はこれを出す
 FACES = {"ask": "問いかけている", "match": "うれしそう", "read": "赤いペンで書いている"}
 TYPES = [(".png", "image/png"), (".svg", "image/svg+xml")]  # 先にあるものを使う
 MAX_STAMPS = 12  # 1度に並べる花丸の数
@@ -60,12 +62,17 @@ def stamps(gap: dict) -> list[dict]:
 
 
 def image_uri(face: str) -> str:
-    """表情の絵を、画面に埋め込む形にする。絵が無ければ空（セリフだけを出す）。"""
+    """表情の絵を、画面に埋め込む形にする。絵が無ければロゴ。"""
     if face not in FACES:
         raise ValueError(f"知らない表情です: {face}")
-    for ext, mime in TYPES:
-        f = DIR / (face + ext)
+    return embed([DIR / face])
+
+
+def embed(stems: list[Path]) -> str:
+    """拡張子を除いた候補を順に探し、最初にある絵を埋め込む形にする。どれも無ければロゴ、ロゴも無ければ空。"""
+    for f in [s.with_suffix(ext) for s in stems for ext, _ in TYPES] + [LOGO]:
         if f.is_file():
+            mime = dict(TYPES)[f.suffix]
             return f"data:{mime};base64," + base64.b64encode(f.read_bytes()).decode("ascii")
     return ""
 
@@ -73,7 +80,7 @@ def image_uri(face: str) -> str:
 def bubble_html(face: str, text: str) -> str:
     """キャラクターと吹き出し。"""
     uri = image_uri(face)
-    img = (f'<img src="{uri}" alt="案内役（{FACES[face]}）" style="width:72px;height:auto;flex:none">' if uri else "")
+    img = (f'<img src="{uri}" alt="ふりかえり将棋" style="width:72px;height:auto;flex:none">' if uri else "")
     return ('<div style="display:flex;align-items:center;gap:12px;margin:4px 0 8px">' + img
             + '<div style="border:2px solid rgba(128,128,128,.45);border-radius:12px;padding:8px 14px;line-height:1.6">'
             + html.escape(text) + "</div></div>")

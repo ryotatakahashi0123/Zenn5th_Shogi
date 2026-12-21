@@ -11,10 +11,10 @@
 - 提出と、12/1 までの `main` の凍結期間は終わった。更新は Pull request で行い、`main` へ直接 push しない
 - 公開する版には番号を付ける（`shogi_analyzer/version.py` と `CHANGELOG.md`）。画面だけの更新は `deploy/update.sh` を使う
 - 説明書は `docs/01`〜`03`、どのAIにも共通の決まりは `AGENTS.md`、AIに渡す資料は `tools/make_ai_pack.py`
-- v1.1.0 で、案内役のキャラクター（`shogi_analyzer/mascot.py`、絵は `assets/mascot/`。いまの絵は仮）、花丸、アイデア・感想の受付
+- v1.1.0 で、案内役のキャラクター（`shogi_analyzer/mascot.py`、絵は `assets/mascot/`）、花丸、アイデア・感想の受付
   （`shogi_coach/ideas.py`、保存先は `ideas/`）を足した
 - v1.2.0（発案者の指示 2026-12-21）: 生徒2人と先生2人の感想戦（`shogi_analyzer/cast.py`、`assets/talk`、読み上げはブラウザーの機能。
-  規則で文を選び、AIは使わない。**絵は仮**）、画面の作り直し（`shogi_analyzer/style.py`、`.streamlit/config.toml`）、
+  規則で文を選び、AIは使わない）、画面の作り直し（`shogi_analyzer/style.py`、`.streamlit/config.toml`）、
   思考時間は棋譜を入れるときに選び、サイドバーは「編集する」ボタン → 選ぶ → 確認の小窓（`app.ms_dialog`）。
   思考時間はもう欄の値ではなく `session_state["ms"]` に持つ。結果の画面の右は「ふりかえり / AIエージェント」のタブ。
   選択肢のはやい（200）・じっくり（1000）は**仮の値で、発案者の確認待ち**。下の節にある以前の画面の説明（スライダー、ボタンの名前や並び）より、ここを優先する
@@ -23,6 +23,9 @@
   利用者の設定 `prefs` の `talk_mode`）。AIエージェントの書き方も合わせる（`agent.STYLES`。口調だけで、数値・守ることは同じ。相手を変えても
   Gemini を自動では呼び直さない）。ほめるモードでも、ほめるのは確かめられることだけで、悪手候補は隠さない。
   名前は **A先生・Bさん・Cちゃん・Dくん**（発案者の指定。肩書きは表示しない）
+- v1.3.1（発案者の指示 2026-12-21）: **AIで作ったキャラクターの絵は危ないので外した**。A先生・Bさん・Cちゃん・Dくんと案内役は、
+  将棋の駒の上に丸で「将」と書いたロゴ（`assets/logo.svg`、`mascot.LOGO`）だけを出す。名前とセリフはそのまま。
+  手書きの絵を `assets/cast/` / `assets/mascot/` に置けば差し替わる。**AIでキャラクターの絵を作り直さない**
 - **色の役割**（発案者の指示 2026-12-21。GitHub のデザインに寄せる話は白紙）: オレンジ・赤 = ソフト（エンジンと決まった規則）、青 = AI（Gemini）が書いた部分だけ、
   緑 = ダウンロードだけ。`style.py` と `.streamlit/config.toml`。AIの部分は `st.container(key="ai_...")` に入れる
 - **書体**はユニバーサルデザインの BIZ UDPゴシック（`static/`、OFL 1.1）。色だけで区別せず、言葉や形も添える

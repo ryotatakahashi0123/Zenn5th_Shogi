@@ -20,9 +20,12 @@ def test_all_images_exist():
             assert cast.image_uri(who, face).startswith("data:image/")
 
 
-def test_single_picture_is_used_when_face_is_missing(tmp_path, monkeypatch):
+def test_logo_is_used_until_hand_drawn_picture_is_placed(tmp_path, monkeypatch):
+    # AIが作った仮の絵は外した（v1.3.1）。絵が無いあいだは4人ともロゴ
+    assert all("svg" in cast.image_uri(who, "smile") for who in cast.CAST)
+    assert len({cast.image_uri(who, "smile") for who in cast.CAST}) == 1
     monkeypatch.setattr(cast, "DIR", tmp_path)
-    assert cast.image_uri("girl", "happy") == ""
+    assert cast.image_uri("girl", "happy") == cast.image_uri("boy", "smile")
     (tmp_path / "girl.png").write_bytes(b"x")
     assert "png" in cast.image_uri("girl", "happy")
 
