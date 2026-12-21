@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <style>
+  @font-face { font-family: "BIZ UDPGothic"; font-weight: 400; font-display: swap; src: url("/app/static/BIZUDPGothic-400.woff2") format("woff2"); }
+  @font-face { font-family: "BIZ UDPGothic"; font-weight: 700; font-display: swap; src: url("/app/static/BIZUDPGothic-700.woff2") format("woff2"); }
   /* AIエージェントの講評。文章は Python 側でエスケープ済み（「N手目」の印だけが入る）。押した手数を返す。 */
   html, body { margin: 0; padding: 0; background: transparent; }
   body { font-family: "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, "Noto Sans JP", sans-serif;
@@ -34,10 +36,10 @@
   }
   function render(args, theme) {
     var root = document.documentElement.style, t = theme || {};
-    root.setProperty("--primary", t.primaryColor || "#ff4b4b");
+    root.setProperty("--primary", t.base === "dark" ? "#8ab4ff" : "#1d4ed8");
     root.setProperty("--bg", t.backgroundColor || "#ffffff");
     root.setProperty("--line", "rgba(128,128,128,0.6)");
-    root.setProperty("--hl", "rgba(246, 185, 77, 0.28)");
+    root.setProperty("--hl", "rgba(29, 78, 216, 0.16)");
     if (t.textColor) document.body.style.color = t.textColor;
     var cur = args.current, wrap = document.getElementById("wrap"), html = [];
     (args.messages || []).forEach(function (m) {

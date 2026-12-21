@@ -3,28 +3,28 @@
 <head>
 <meta charset="utf-8">
 <style>
-  /* 感想戦の会話。GitHub の Pull request の会話のように、左に顔、右に見出し付きの囲みを並べる。
+  @font-face { font-family: "BIZ UDPGothic"; font-weight: 400; font-display: swap; src: url("/app/static/BIZUDPGothic-400.woff2") format("woff2"); }
+  @font-face { font-family: "BIZ UDPGothic"; font-weight: 700; font-display: swap; src: url("/app/static/BIZUDPGothic-700.woff2") format("woff2"); }
+  /* 感想戦の会話。左に顔、右に吹き出しを並べる。色は、ソフトのふりかえりを表すオレンジ。
      文は textContent で入れる（HTMLとして解釈しない）。読み上げはブラウザーの機能だけを使う。 */
   html, body { margin: 0; padding: 0; background: transparent; }
   body { font-family: "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, "Noto Sans JP", sans-serif;
-         font-size: 15px; line-height: 1.65; color: #1f2328; }
+         font-size: 15px; line-height: 1.65; color: #2b211b; }
   #wrap { padding: 2px; }
   #bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-  #bar button { font: inherit; font-weight: 600; min-height: 44px; padding: 6px 18px; border-radius: 6px; cursor: pointer;
+  #bar button { font: inherit; font-weight: 700; min-height: 44px; padding: 6px 18px; border-radius: 12px; cursor: pointer;
                 border: 1px solid var(--line); background: var(--soft); color: inherit; }
-  #bar button:hover { border-color: var(--blue); }
+  #bar button:hover { border-color: var(--accent); }
   #note { font-size: 13px; opacity: .8; }
   .row { display: flex; gap: 12px; margin: 0 0 12px; }
   .row img { width: 52px; height: 52px; border-radius: 50%; flex: none; border: 1px solid var(--line); box-sizing: border-box; }
-  .box { flex: 1 1 auto; min-width: 0; max-width: 720px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .box { flex: 1 1 auto; min-width: 0; max-width: 720px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
   .head { background: var(--soft); border-bottom: 1px solid var(--line); padding: 3px 12px; font-size: 13px; }
-  .head b { margin-right: 8px; }
-  .head span { border: 1px solid var(--line); border-radius: 1em; padding: 0 8px; font-size: 12px; }
   .text { padding: 8px 12px; }
-  .row.now .box { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
-  .go { font: inherit; font-size: 13px; color: var(--blue); background: none; border: 0; padding: 4px 0; text-decoration: underline;
+  .row.now .box { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .go { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 0; padding: 4px 0; text-decoration: underline;
         cursor: pointer; display: block; }
-  button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 </head>
 <body>
@@ -85,9 +85,9 @@
   });
   function render(args, theme) {
     var t = theme || {}, dark = t.base === "dark", root = document.documentElement.style;
-    root.setProperty("--line", dark ? "#3d444d" : "#d1d9e0");
-    root.setProperty("--soft", dark ? "#151b23" : "#f6f8fa");
-    root.setProperty("--blue", dark ? "#4493f8" : "#0969da");
+    root.setProperty("--line", dark ? "#7a4a2c" : "#f0b48a");
+    root.setProperty("--soft", dark ? "#3a2618" : "#ffedd9");
+    root.setProperty("--accent", dark ? "#fdba74" : "#b93c0a");
     if (t.textColor) document.body.style.color = t.textColor;
     var key = JSON.stringify([args.lines, !!args.links]);
     if (key === drawn) { height(); return; }  // 画面の描き直しで、読み上げを止めない
@@ -100,7 +100,7 @@
       if (args.images[s.img]) {
         var img = el("img"); img.src = args.images[s.img]; img.alt = ""; row.appendChild(img);
       }
-      head.appendChild(el("b", "", s.name)); head.appendChild(el("span", "", s.role));
+      head.appendChild(el("b", "", s.name));
       if (args.links && s.ply) {
         var go = el("button", "go", s.ply + "手目の局面を見る"); go.type = "button";
         go.addEventListener("click", function () {

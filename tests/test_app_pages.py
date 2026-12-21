@@ -106,3 +106,16 @@ def test_same_game_with_other_thinking_time_asks(app, monkeypatch):
     key(at, "ms_ok")
     assert at.session_state["ms"] == 1000 and not at.exception
     assert set(fake.ms) == {200, 1000}
+
+
+def test_talk_mode_is_remembered(app):
+    at = app.run()
+    key(at, "big_start")
+    at.radio(key="pick_talk_start").set_value("praise").run()
+    assert at.session_state["talk_mode"] == "praise" and storage.load_prefs("tester")["talk_mode"] == "praise"
+    again = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30)
+    again.session_state["user"] = "tester"
+    again.run()
+    key(again, "big_start")
+    assert again.radio(key="pick_talk_start").value == "praise"
+    assert not again.exception

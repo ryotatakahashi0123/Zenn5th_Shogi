@@ -4,10 +4,10 @@
 
 | だれ | ファイル名の前半 |
 | --- | --- |
-| 生徒の女の子（はる） | `girl` |
-| 生徒の男の子（そら） | `boy` |
-| 女の先生（みどり先生） | `teacher_f` |
-| 男の先生（いわお先生） | `teacher_m` |
+| Cちゃん | `girl` |
+| Dくん | `boy` |
+| A先生 | `teacher_f` |
+| Bさん | `teacher_m` |
 
 表情は `smile`（ふつう）、`happy`（うれしい）、`think`（考えている）、`surprise`（驚いている）の4つで、`girl_smile.png` のように付けます。
 

@@ -253,6 +253,38 @@ def open_ideas():
     ss.update(idea_back=ss.get("mode", "home"), idea_sent=False, mode="idea")
 
 
+def load_prefs() -> dict:
+    try:
+        return storage.load_prefs(user)
+    except Exception:
+        return {}
+
+
+def talk_mode() -> str:
+    """ふりかえりの相手（cast.MODES）。前に選んだものを、利用者の設定として覚えておく。"""
+    ss = st.session_state
+    if ss.get("talk_mode") not in cast.MODES:
+        saved = ss.setdefault("prefs", load_prefs()).get("talk_mode")
+        ss["talk_mode"] = saved if saved in cast.MODES else cast.DEFAULT_MODE
+    return ss["talk_mode"]
+
+
+def pick_talk(prefix):
+    """ふりかえりの相手を選ぶ欄。棋譜の入力画面と、結果の画面で使う。いつ変えても、印と解析結果はそのまま。"""
+    ss, key = st.session_state, f"pick_talk_{prefix}"
+
+    def changed():
+        ss["talk_mode"] = ss[key]
+        prefs = ss.setdefault("prefs", load_prefs())
+        prefs["talk_mode"] = ss[key]
+        try:
+            storage.save_prefs(user, prefs)
+        except Exception:  # 覚えられなくても、この回は選んだ相手で進める
+            pass
+    st.radio("だれとふりかえりますか？", list(cast.MODES), horizontal=True, key=key, index=list(cast.MODES).index(talk_mode()),
+             format_func=lambda k: cast.MODES[k][0], captions=[c for _, c in cast.MODES.values()], on_change=changed)
+
+
 def pick_ms(prefix, now) -> int:
     """1手あたりの思考時間を選ぶ欄。棋譜の入力画面と、思考時間を変える小窓で使う。"""
     values = [v for v, _ in thinking.CHOICES] + [thinking.CUSTOM]
@@ -433,7 +465,7 @@ def save_game(user_, src_, ms_, my_side_, rows_, marks_, chat_, actions_, reveal
     storage.save_json(user_, src_["id"], "summary", {**summary, "label": src_["label"], "pending": not revealed})
     storage.save_json(user_, src_["id"], "result",
                       {"label": src_["label"], "ms": ms_, "my_side": my_side_, "rows": rows_, "marks": marks_,
-                       "chat": chat_, "actions": actions_, "revealed": revealed, "redone": bool(src_.get("redone")),
+                       "chat": chat_, "actions": actions_, "revealed": revealed, "redone": bool(src_.get("redone")), "ai_mode": src_.get("ai_mode"),
                        "alt_eval": alt_rows_, "ext_lines": dict(ext_ or {})})
     if revealed:
         trend_job.refresh_async(user_, AI_READY)
@@ -447,7 +479,7 @@ def start_pipe(kifu_, key_, ms_, src_, user_, marks_, my_side_, alt_cache_, ext_
     alt_cache_: 迷った別の読みの評価を入れる場所（画面と同じもの。{"key", "rows", "busy"}）。
     """
     pipe = {"key": key_, "rows": None, "error": None, "analyzed": False, "marks": marks_, "my_side": my_side_,
-            "coach": None, "job": None, "taken": False, "done": False, "cancel": False}
+            "talk": talk_mode(), "coach": None, "job": None, "taken": False, "done": False, "cancel": False}
 
     def work():
         try:
@@ -484,11 +516,12 @@ def start_pipe(kifu_, key_, ms_, src_, user_, marks_, my_side_, alt_cache_, ext_
                 job = {"prompt": REVIEW, "label": "AIエージェントが局面を選んで調べています…", "tools": [], "answer": None,
                        "done": False}
                 pipe["job"] = job
+                src_["ai_mode"] = pipe["talk"]  # 講評をどの相手の書き方で頼んだか
                 try:
                     past_ = learn.aggregate([h for h in storage.load_summaries(user_) if h.get("game_id") != src_["id"]])
                     pipe["coach"].set_regret(gap_)
                     pipe["coach"].set_history(past_)
-                    job["answer"] = pipe["coach"].ask(REVIEW, lambda n, a: job["tools"].append(tool_text(n, a)))
+                    job["answer"] = pipe["coach"].ask(REVIEW, lambda n, a: job["tools"].append(tool_text(n, a)), src_["ai_mode"])
                 except Exception as e:
                     job["answer"] = f"{COACH_ERROR}: {e}"
                 job["done"] = True
@@ -524,6 +557,7 @@ def open_game(game_id):
         analyzed = res.get("rows") is not None
         src["pending_marks"] = list(res.get("marks", []))
         src["redone"] = bool(res.get("redone"))
+        src["ai_mode"] = res.get("ai_mode")
         if not done:
             src["summary"] = None  # 印を付け終えたら、結果を保存し直す
         ss["alt_cache"] = {"key": (digest, saved_ms), "rows": dict(res.get("alt_eval") or {}), "busy": False}
@@ -726,11 +760,12 @@ def trend_section():
         st.markdown("**記録から言えること**（決まった規則で数えた結果）")
         st.markdown("\n".join(f"- {f}" for f in d["facts"]))
     with t2:
-        st.markdown("**AIの所感**（Gemini。記録に無い数字を含む行は除いています）")
-        if d["ai"]:
-            st.markdown("\n".join(f"- {b}" for b in d["ai"]))
-        else:
-            st.caption("AIの所感はありません。" + d.get("ai_error", ""))
+        with st.container(key="ai_trend"):
+            st.markdown("**AIの所感**（Gemini。記録に無い数字を含む行は除いています）")
+            if d["ai"]:
+                st.markdown("\n".join(f"- {b}" for b in d["ai"]))
+            else:
+                st.caption("AIの所感はありません。" + d.get("ai_error", ""))
     if d["examples"]:
         st.markdown("**局面例**（決まった規則で選んだもの。図はその手を指す直前の局面、赤い字は成り駒）")
         for row in range(0, len(d["examples"]), 2):
@@ -855,13 +890,6 @@ def confirm_save():
                    "AIエージェントには、指し手とエンジンの数値を送ります（対局者名は送りません）。")
 
 
-def load_prefs() -> dict:
-    try:
-        return storage.load_prefs(user)
-    except Exception:
-        return {}
-
-
 def keep_always():
     """「次回からも確認せずに保存する」を、利用者の設定として覚える。"""
     prefs = st.session_state.setdefault("prefs", {})
@@ -895,7 +923,7 @@ def kifu_zone():
                                 ("盤で入力", bool(st.session_state["entry"]) and st.session_state["entry"] != st.session_state.get("entry_used")))
                  if v]
         if ready:
-            st.success("入っているもの: " + "、".join(ready) + ("" if len(ready) == 1 else "。どれか1つだけにしてください。"))
+            st.markdown(":material/check_circle: 入っているもの: " + "、".join(ready) + ("" if len(ready) == 1 else "。どれか1つだけにしてください。"))
         if src:
             st.markdown(f"いま読み込んでいる棋譜: **{src['label']}**（新しく入れなければ、この棋譜を使います）")
             kifu_download(src["data"], src["name"], "いまの棋譜をダウンロード", "current")
@@ -909,6 +937,7 @@ def kifu_zone():
                            help="自分の手か相手の手かで、付けられる印のラベルが変わります。印を付ける画面でも直せます。")
         # 思考時間も、解析を始める前に聞く（発案者の指示 2026-12-21）。あとから変えるのは、サイドバーの「思考時間を編集する」
         ms_in = pick_ms("start", ms)
+        pick_talk("start")  # ふりかえりの相手も最初に選ぶ（発案者の指示 2026-12-21）。結果の画面でも変えられる
         prefs = st.session_state.setdefault("prefs", load_prefs())
         consent = st.checkbox("この棋譜を保存し、これまでの記録に加えることに同意する",
                               value=bool(prefs.get("always_save") or (src and src["consent"])))
@@ -1339,6 +1368,7 @@ if not st.session_state["revealed"]:
 if st.session_state.get("key") != key:
     if pipe["marks"] is None:  # 印の入力が終わったことを、裏の処理に知らせる（AIエージェントのふりかえりが始まる）
         pipe["my_side"] = my_side
+        pipe["talk"] = talk_mode()
         pipe["marks"] = list(marks.values())
     if pipe["error"]:
         st.error(f"エンジンの解析に失敗しました: {pipe['error']}")
@@ -1523,6 +1553,9 @@ def line_dialog():
 # スマホの幅では Streamlit が横並びを縦に積むので、局面図 → AIエージェント → 表 の順になる
 if st.session_state.get("coach_pick") is not None:  # 講評の「N手目」が押された（手を選ぶ欄を描く前に移す）
     st.session_state["mark_ply"] = st.session_state.pop("coach_pick")
+st.html(style.legend_html(AI_READY))
+pick_talk("result")
+mode = talk_mode()
 found = mascot.stamps(gap)
 if found and regret.has_marks(gap):  # 印を付けずに進んだときは、気づけたかどうかを言えないので出さない
     st.markdown(f"**自分の悪手候補 {len(found)}手のうち、自分で気づけた手: {sum(s['noticed'] for s in found)}手**")
@@ -1531,10 +1564,13 @@ if found and regret.has_marks(gap):  # 印を付けずに進んだときは、�
                + ("この対局は、解析結果を見たあとで印を付け直しています。" if src.get("redone") else ""))
 top_l, top_r = st.columns([3, 2], gap="large")
 with top_r:  # 局面図の隣で、感想戦とAIエージェントを切り替える（会話の「N手目の局面を見る」を押すと、隣の図が動く）
-    talk_tab, right = st.tabs(["みんなで感想戦", "AIエージェント"])
+    with st.container(key="right_tabs"):
+        talk_tab, ai_tab = st.tabs([":material/forum: ふりかえり", ":material/smart_toy: AIエージェント"])
 with talk_tab:
-    talk(cast.overall_talk(gap, regret.has_marks(gap)), "talk_all", links=True)
-    st.caption("4人の会話は、あなたの印と将棋エンジンの結果から、決まった文を選んで作っています（AIが書いた文章ではありません）。")
+    talk(cast.talk(mode, gap, regret.has_marks(gap), sum(r["side"] == my_side and r["move_usi"] == r["best_before_usi"] for r in rows)),
+         "talk_all", links=True)
+    st.caption("この会話は、あなたの印と将棋エンジンの結果から、決まった文を選んで作っています（AIが書いた文章ではありません）。")
+right = ai_tab.container(key="ai_review")  # AI（Gemini）が書いた部分は青
 takeout = st.container(border=True)  # ダウンロードの欄。中身は、ノートを作ったあとで入れる
 bottom = st.container()
 with bottom:
@@ -1614,15 +1650,18 @@ with bottom:
     with top_l:
         st.markdown("#### 形勢グラフ（先手の勝率）")
         base = alt.Chart(df).encode(x=alt.X("ply:Q", title="手数"))
-        line = base.mark_line().encode(
+        line = base.mark_line(color="#d9691e").encode(
             y=alt.Y("winrate_sente:Q", title="先手勝率", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(format="%")),
             tooltip=["ply", "side", "move_jp", alt.Tooltip("winrate_sente:Q", format=".0%")],
         )
-        points = base.transform_filter(alt.datum.judge != "").mark_point(filled=True, size=90).encode(
+        points = base.transform_filter(alt.datum.judge != "").mark_point(filled=True, size=130, opacity=1).encode(
             y="winrate_sente:Q",
             color=alt.Color("judge:N", title="判定",
                             scale=alt.Scale(domain=["悪手", "疑問手", "緩手", "好手候補"],
-                                            range=["#c0392b", "#e08e0b", "#3f8f6b", "#2e6fba"])),
+                                            range=["#dc2626", "#f08c00", "#a8842c", "#8b5cf6"])),
+            # 色の見え方によらず分かるように、形も変える
+            shape=alt.Shape("judge:N", title="判定", scale=alt.Scale(domain=["悪手", "疑問手", "緩手", "好手候補"],
+                                                                   range=["cross", "diamond", "circle", "triangle-up"])),
             tooltip=["ply", "side", "move_jp", "judge", "best_before_jp"],
         )
         mid = alt.Chart(pd.DataFrame({"y": [0.5]})).mark_rule(strokeDash=[4, 4], opacity=0.5).encode(y="y:Q")
@@ -1637,7 +1676,7 @@ with bottom:
         st.caption("形勢グラフ、AIエージェントの講評の「N手目」、または下の表（ラベルごとのふりかえり・悪手候補）の行を押すと、"
                    "その手の局面を表示します。グラフの縦線が表示中の手です。")
         shown = board_view()
-        said = cast.move_talk(gap, shown)
+        said = cast.move_talk(gap, shown, mode)
         if said:
             talk(said, "talk_move")
         r = next((r for r in rows if r["ply"] == shown), None)
@@ -1680,7 +1719,7 @@ with bottom:
     buf = io.StringIO()
     df.drop(columns="judge").to_csv(buf, index=False)
 with takeout:
-    st.markdown("#### 結果を持ち帰る")
+    st.markdown("#### 結果をダウンロードする")
     chat = st.session_state["chat"]  # [(user, 依頼), (assistant, 講評), (user, 質問), (assistant, 回答), ...]
     review = "" if not chat or chat[1][1].startswith(COACH_ERROR) else chat[1][1]
     qa = [(chat[i][1], chat[i + 1][1]) for i in range(2, len(chat) - 1, 2) if not chat[i + 1][1].startswith(COACH_ERROR)]
@@ -1720,12 +1759,15 @@ with right:
     def ask(prompt: str, label: str):
         """AIエージェントへの依頼を裏で動かす。待っているあいだに別の操作をしても、やり取りが消えないようにする。"""
         job = {"prompt": prompt, "label": label, "tools": [], "answer": None, "done": False, "key": key}
+        mode = talk_mode()
+        if prompt == REVIEW:
+            src["ai_mode"] = mode
 
         def work(coach=coach, gap=gap, past=past):
             try:
                 coach.set_regret(gap)
                 coach.set_history(past)
-                job["answer"] = coach.ask(prompt, lambda name, args: job["tools"].append(tool_text(name, args)))
+                job["answer"] = coach.ask(prompt, lambda name, args: job["tools"].append(tool_text(name, args)), mode)
             except Exception as e:
                 job["answer"] = f"{COACH_ERROR}: {e}"
             job["done"] = True
@@ -1744,6 +1786,10 @@ with right:
 
     if st.session_state["chat"]:
         mascot_says("read", "ここから下は、AI（Gemini）が書いた講評です。勝率などの数字は、将棋エンジンの結果をもとにしています。")
+        wrote = src.get("ai_mode")
+        if wrote in cast.MODES and wrote != talk_mode():
+            st.caption(f"この講評は「{cast.MODES[wrote][0]}」の書き方です。「{cast.MODES[talk_mode()][0]}」で書いてもらうには、"
+                       "下の「AIエージェントのふりかえりをやり直す」を押してください。")
         # 講評の「N手目」を押すと、横の局面図をその手にする。局面図で選んでいる手に触れている段落には色が付く
         ev = coach_text(messages=coach_view.messages(st.session_state["chat"], len(kifu.moves), REVIEW, COACH_ERROR),
                         current=cur_ply(), key="coach_text", default=None)

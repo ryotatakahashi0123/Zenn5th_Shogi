@@ -1,22 +1,43 @@
-# 色と形。GitHub のデザインシステム Primer（https://primer.style）の色の役割分けを参考にしている:
-# 緑 = その画面でいちばん大事な操作、青 = リンク、薄い灰色 = 囲み。ロゴや画面そのものは真似しない
+# 色・形・書体（発案者の指示 2026-12-21）
+#   オレンジ・赤 = ソフト（将棋エンジンと決まった規則）がするふりかえりと、ふだんの操作
+#   青 = AI（Gemini）が書いた部分だけ
+#   緑 = ダウンロードだけ
+# 青と緑の指定は shogi_analyzer/style.py にある。ここの primaryColor は、ふだんの操作の色
+[server]
+enableStaticServing = true  # static/ のフォントを配る
+
 [theme]
-baseRadius = "6px"
+baseRadius = "12px"
 showWidgetBorder = true
+font = "BIZ UDPGothic, sans-serif"
+headingFont = "BIZ UDPGothic, sans-serif"
+
+[[theme.fontFaces]]
+family = "BIZ UDPGothic"
+url = "app/static/BIZUDPGothic-400.woff2"
+weight = 400
+
+[[theme.fontFaces]]
+family = "BIZ UDPGothic"
+url = "app/static/BIZUDPGothic-700.woff2"
+weight = 700
+
 [theme.light]
-primaryColor = "#1a7f37"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f6f8fa"
-textColor = "#1f2328"
-linkColor = "#0969da"
-borderColor = "#d1d9e0"
+primaryColor = "#c2410c"
+backgroundColor = "#fffdfa"
+secondaryBackgroundColor = "#fff3e8"
+textColor = "#2b211b"
+linkColor = "#9a3412"
+borderColor = "#e6d3c4"
+
 [theme.light.sidebar]
-backgroundColor = "#f6f8fa"
-secondaryBackgroundColor = "#ffffff"
+backgroundColor = "#fff3e8"
+secondaryBackgroundColor = "#fffdfa"
+
 [theme.dark]
-primaryColor = "#238636"
-backgroundColor = "#0d1117"
-secondaryBackgroundColor = "#151b23"
-textColor = "#f0f6fc"
-linkColor = "#4493f8"
-borderColor = "#3d444d"
+primaryColor = "#db4f0b"
+backgroundColor = "#1b1512"
+secondaryBackgroundColor = "#2a201a"
+textColor = "#fbf1ea"
+linkColor = "#fdba74"
+borderColor = "#54443a"

@@ -8,6 +8,7 @@ COPY shogi_analyzer ./shogi_analyzer
 COPY shogi_coach ./shogi_coach
 COPY assets ./assets
 COPY .streamlit ./.streamlit
+COPY static ./static
 COPY app.py THIRD_PARTY_LICENSES.md ./
 ENV PORT=8080 GOOGLE_GENAI_USE_VERTEXAI=TRUE GOOGLE_CLOUD_LOCATION=global
 CMD streamlit run app.py --server.port=${PORT} --server.address=0.0.0.0 --server.headless=true \

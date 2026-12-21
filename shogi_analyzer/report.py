@@ -318,8 +318,8 @@ def to_html(d: dict, kifu: Kifu) -> str:
 
 # ボタンの形のリンク（ダウンロード・印刷用ページ）。ほかのボタンと同じ大きさにする
 LINK_STYLE = ("display:flex;align-items:center;justify-content:center;text-align:center;box-sizing:border-box;min-height:48px;"
-              "padding:0.45rem 0.75rem;border:1px solid rgba(128,128,128,0.45);border-radius:6px;text-decoration:none;"
-              "font-weight:600;color:inherit;cursor:pointer;")
+              "padding:0.45rem 0.75rem;border:1px solid #15803d;border-radius:12px;text-decoration:none;"
+              "font-weight:700;color:inherit;cursor:pointer;")
 
 
 def print_link(page_html: str, label: str = "印刷用ページを開く") -> str:

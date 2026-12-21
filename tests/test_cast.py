@@ -66,3 +66,50 @@ def test_thinking():
 def test_steps():
     out = style.steps_html(2)
     assert out.count("aria-current") == 1 and out.count("✓") == 1
+
+
+def bad(ply, drop, **kw):
+    return item(ply, drop, label="悪手", move_jp="６六角(88)", **kw)
+
+
+BAD_GAP = dict(match=[bad(15, 0.5, tags=["読み抜け"])], data_only=[bad(7, 0.06), bad(9, 0.3), bad(21, 0.2)])
+
+
+def test_names_and_modes():
+    assert [c["name"] for c in cast.CAST.values()] == ["A先生", "Bさん", "Cちゃん", "Dくん"]
+    g = gap(**BAD_GAP)
+    assert {s["who"] for s in cast.talk("teacher", g, True)} == {"teacher_f"}
+    assert {s["who"] for s in cast.talk("praise", g, True)} == {"girl", "boy"}
+    assert cast.talk("知らない", g, True) == cast.overall_talk(g, True)
+
+
+def test_teacher_takes_worst_moves_in_order():
+    lines = cast.teacher_talk(gap(**BAD_GAP), True)
+    assert [s["ply"] for s in lines if s["ply"]] == [15, 9, 21]  # 下落の大きい順に3手まで
+    text = " ".join(s["text"] for s in lines)
+    assert "悪手候補は4手" in text and "1手は、答えを見る前に" in text and "ほかの悪手候補1手" in text and "読み抜け" in text
+
+
+def test_praise_does_not_hide_bad_move():
+    lines = cast.praise_talk(gap(**BAD_GAP), True, best=6)
+    text = " ".join(s["text"] for s in lines)
+    assert "6手" in text and "15手目に、自分で気づけた" in text
+    assert "9手目は、勝率が30%下がった" in text
+
+
+@pytest.mark.parametrize("mode", list(cast.MODES))
+@pytest.mark.parametrize("marked", [True, False])
+def test_modes_work_without_any_result(mode, marked):
+    lines = cast.talk(mode, gap(), marked)
+    assert lines and cast.payload(lines)["lines"]
+    if not marked:  # 印を付けていない人に、印を付けたとは言わない
+        assert "印を付けたんだね" not in " ".join(s["text"] for s in lines)
+
+
+def test_ai_style_keeps_rules():
+    from shogi_coach.agent import STYLES, with_style
+    assert set(STYLES) == set(cast.MODES)
+    assert with_style("依頼", "all") == "依頼" == with_style("依頼", "知らない")
+    for m in ("teacher", "praise"):
+        out = with_style("依頼", m)
+        assert out.startswith("依頼\n") and "絶対に守ること" in out

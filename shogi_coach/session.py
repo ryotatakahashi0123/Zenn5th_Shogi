@@ -9,7 +9,7 @@ from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 from shogi_analyzer.kifu_analysis import Kifu
-from .agent import root_agent
+from .agent import root_agent, with_style
 
 APP = "furikaeri_shogi"
 _sessions = InMemorySessionService()
@@ -53,9 +53,11 @@ class CoachSession:
         asyncio.run(svc.append_event(s, Event(
             author="user", actions=EventActions(state_delta=delta))))
 
-    def ask(self, text: str, on_tool=None) -> str:
-        """メッセージを送り、最終回答の文章を返す。on_tool(name, args) はツール呼び出しごとに呼ばれる。"""
-        msg = types.Content(role="user", parts=[types.Part(text=text)])
+    def ask(self, text: str, on_tool=None, mode: str = "all") -> str:
+        """mode: ふりかえりの相手（agent.STYLES）。口調だけが変わる。
+
+        メッセージを送り、最終回答の文章を返す。on_tool(name, args) はツール呼び出しごとに呼ばれる。"""
+        msg = types.Content(role="user", parts=[types.Part(text=with_style(text, mode))])
         answer = []
         for ev in self.runner.run(user_id=self.user_id, session_id=self.session_id, new_message=msg):
             for fc in ev.get_function_calls() or []:
