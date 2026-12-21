@@ -59,8 +59,11 @@ def load_users() -> dict:
 
 
 def add_user(name: str, password: str, min_password: int = MIN_PASSWORD, overwrite: bool = True,
-             birth: date | None = None) -> None:
-    """利用者を追加する。overwrite なら、同じ名前があればパスワードを変える（管理者用。登録済みの生年月日は残す）。"""
+             birth: date | None = None, admin: bool | None = None) -> None:
+    """利用者を追加する。overwrite なら、同じ名前があればパスワードを変える（管理者用。登録済みの生年月日は残す）。
+
+    admin: 管理画面を開けるか。None なら、いまのまま。付けられるのは tools/add_user.py だけ（画面からの登録では付かない）。
+    """
     if not re.fullmatch(NAME_RE, name):
         raise ValueError("利用者名は、半角の英小文字・数字・_ の2〜20文字にしてください")
     if len(password) < min_password:
@@ -75,6 +78,8 @@ def add_user(name: str, password: str, min_password: int = MIN_PASSWORD, overwri
         rec["birth"] = hash_password(birth_text(birth))
     elif "birth" in users.get(name, {}):
         rec["birth"] = users[name]["birth"]
+    if users.get(name, {}).get("admin") if admin is None else admin:
+        rec["admin"] = True
     users[name] = rec
     save_users(users)
 
@@ -92,6 +97,26 @@ def register(name: str, password: str, confirm: str, code: str = "", birth: date
     name = name.strip().lower()
     add_user(name, password, MIN_SIGNUP_PASSWORD, overwrite=False, birth=check_birth(birth))
     return name
+
+
+def is_admin(name: str, users: dict | None = None) -> bool:
+    return (load_users() if users is None else users).get(name, {}).get("admin") is True
+
+
+def change_password(name: str, old: str, new: str, confirm: str, now: float | None = None) -> None:
+    """ログイン中の利用者が、パスワードを変える。いまのパスワードで本人を確かめる。"""
+    now = time.time() if now is None else now
+    key = "change:" + name
+    _locked(key, now)
+    if new != confirm:
+        raise ValueError("新しいパスワード（確認）が一致しません")
+    ok = name in (users := load_users()) and verify(users[name], old)
+    _count(key, ok, now)
+    if not ok:
+        raise ValueError("いまのパスワードが違います")
+    if new == name:
+        raise ValueError("利用者名と同じパスワードにはできません")
+    add_user(name, new, MIN_SIGNUP_PASSWORD)
 
 
 def has_birth(name: str) -> bool:
@@ -149,7 +174,7 @@ def reset_password(name: str, birth, password: str, confirm: str, now: float | N
     users = load_users()
     rec = users.get(name) if re.fullmatch(NAME_RE, name) else None
     text = birth_text(birth) if isinstance(birth, date) else ""
-    ok = verify((rec or {}).get("birth") or hash_password("", b"\0" * 16), text) and bool(rec and rec.get("birth"))
+    ok = verify((rec or {}).get("birth") or hash_password("", b"\0" * 16), text) and bool(rec and rec.get("birth")) and not (rec or {}).get("admin")  # 管理者は、推測されやすい生年月日では初期化させない
     _count(key, ok, now)
     if not ok:
         raise ValueError("利用者名か生年月日が違います（生年月日を登録していない利用者は、画面から初期化できません）")

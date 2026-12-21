@@ -253,6 +253,17 @@ def open_ideas():
     ss.update(idea_back=ss.get("mode", "home"), idea_sent=False, mode="idea")
 
 
+def admin_user() -> bool:
+    """管理画面を開ける利用者か。ボタンの表示用に、ログイン中は覚えておく（画面を開くときは、保存先で確かめ直す）。"""
+    ss = st.session_state
+    if "is_admin" not in ss:
+        try:
+            ss["is_admin"] = auth.is_admin(user)
+        except Exception:
+            return False
+    return ss["is_admin"]
+
+
 def load_prefs() -> dict:
     try:
         return storage.load_prefs(user)
@@ -371,6 +382,9 @@ with st.sidebar:
               disabled=st.session_state.get("mode", "home") == "home")
     st.button("アイデア・感想を送る", key="idea_side", on_click=lambda: open_ideas(), use_container_width=True,
               disabled=st.session_state.get("mode") == "idea")
+    if admin_user():
+        st.button("管理画面", key="admin_side", icon=":material/admin_panel_settings:", use_container_width=True,
+                  on_click=lambda: st.session_state.update(mode="admin"), disabled=st.session_state.get("mode") == "admin")
     st.button("ログアウト", on_click=logout, use_container_width=True)
     birth_section()
     st.markdown("---")
@@ -666,6 +680,85 @@ def idea_page():
         else:
             ss.update(idea_sent=True, idea_n=n + 1)  # 欄の名前を変えて、送り終えた内容を空に戻す
             st.rerun()
+
+
+def admin_page():
+    """管理画面: 届いた意見（状態・メモ・削除・CSV）と、利用者の数。管理者だけ。利用者の棋譜や印の中身は出さない。"""
+    ss = st.session_state
+    st.markdown("#### 管理画面")
+    try:
+        users = auth.load_users()
+        if not auth.is_admin(user, users):  # ボタンが出ていなくても、ここで必ず確かめる
+            st.error("この画面は、管理者だけが開けます。")
+            return
+        rows = ideas.load_all()[::-1]  # 新しい順
+    except Exception as e:
+        st.error(f"読み込めませんでした: {e}")
+        return
+    state = lambda r: r.get("status") or ideas.STATUS[0]
+    st.button("新しく届いたものを読み込む", key="admin_reload", icon=":material/refresh:")
+    m = st.columns(4)
+    for col, name in zip(m, ideas.STATUS):
+        col.metric(f"意見（{name}）", f"{sum(state(r) == name for r in rows)}件")
+    m[3].metric("登録している利用者", f"{len(users)}人", help=f"画面から登録できる上限は{auth.MAX_USERS}人です。")
+    t1, t2, t3 = st.tabs([f"届いた意見（{len(rows)}）", "利用者", "パスワードを変える"])
+    with t1:
+        c1, c2 = st.columns(2)
+        want = c1.selectbox("状態", ["すべて"] + ideas.STATUS, key="admin_status")
+        kind = c2.selectbox("種類", ["すべて"] + ideas.KINDS, key="admin_kind")
+        shown = [r for r in rows if want in ("すべて", state(r)) and kind in ("すべて", r.get("kind"))]
+        if rows:
+            st.download_button("すべての意見をダウンロード（CSV）", ideas.to_csv(rows), key="admin_csv", mime="text/csv", on_click="ignore",
+                               file_name=f"ideas_{datetime.now(JST):%Y%m%d}.csv", icon=":material/table_view:")
+        if not shown:
+            st.info("意見はありません。" if not rows else "この条件に合う意見はありません。")
+        for r in shown[:100]:
+            p = r["path"]
+            with st.container(border=True):
+                st.caption(f'{str(r.get("at", ""))[:16].replace("T", " ")}　{r.get("kind", "")}　v{r.get("version", "")}　'
+                           f'{r.get("user") or "名前なし"}　【{state(r)}】')
+                st.text(r.get("text", ""))  # 書かれた内容は、記号や HTML として解釈しない
+                with st.form(f"idea_{p}", border=False):
+                    a, b = st.columns([1, 2])
+                    new = a.selectbox("状態", ideas.STATUS, index=ideas.STATUS.index(state(r)) if state(r) in ideas.STATUS else 0, key=f"st_{p}")
+                    memo = b.text_input("管理用のメモ（利用者には見えません）", value=r.get("memo", ""), max_chars=ideas.MAX_MEMO, key=f"memo_{p}")
+                    save = st.form_submit_button("状態とメモを保存する")
+                try:
+                    if save:
+                        ideas.update(p, new, memo)
+                        st.rerun()
+                    if ss.get("idea_delete") == p:
+                        st.warning("この意見を消しますか？　元に戻せません。")
+                        y, n = st.columns(2)
+                        if y.button("消す", key=f"danger_yes_{p}", use_container_width=True):
+                            ideas.delete(p)
+                            ss["idea_delete"] = None
+                            st.rerun()
+                        n.button("やめる", key=f"no_{p}", on_click=lambda: ss.update(idea_delete=None), use_container_width=True)
+                    else:
+                        st.button("消す", key=f"danger_idea_{p}", on_click=lambda p=p: ss.update(idea_delete=p))
+                except Exception as e:
+                    st.error(f"保存できませんでした: {e}")
+        if len(shown) > 100:
+            st.caption(f"新しい100件を表示しています（全部で{len(shown)}件）。残りは CSV で見られます。")
+    with t2:
+        st.dataframe(pd.DataFrame([{"利用者名": u, "管理者": "○" if v.get("admin") else ""} for u, v in sorted(users.items())]),
+                     hide_index=True, use_container_width=True)
+        st.caption("パスワードと生年月日は、照合用のハッシュだけを保存しているので、管理者にも分かりません。利用者の棋譜・印・コメントも、ここには出しません。")
+    with t3:
+        with st.form("admin_pw", clear_on_submit=True):
+            old = st.text_input("いまのパスワード", type="password")
+            p1 = st.text_input(f"新しいパスワード（{auth.MIN_SIGNUP_PASSWORD}文字以上）", type="password")
+            p2 = st.text_input("新しいパスワード（確認）", type="password")
+            go = st.form_submit_button("変える", type="primary")
+        if go:
+            try:
+                auth.change_password(user, old, p1, p2)
+                st.success("パスワードを変えました。次のログインから、新しいパスワードを使ってください。")
+            except ValueError as e:
+                st.error(str(e))
+            except Exception as e:
+                st.error(f"変えられませんでした: {e}")
 
 
 def home():
@@ -1000,6 +1093,9 @@ if st.session_state["mode"] == "home":
     stop()
 if st.session_state["mode"] == "idea":
     idea_page()
+    stop()
+if st.session_state["mode"] == "admin":
+    admin_page()
     stop()
 if st.session_state["mode"] == "input" or not st.session_state["src"]:
     kifu_zone()
