@@ -17,6 +17,7 @@ import hashlib
 import io
 import os
 import re
+import secrets
 import threading
 import time
 import uuid
@@ -35,7 +36,7 @@ from shogi_analyzer import (alts, cast, coach_view, credits, entry, learn, masco
 from shogi_analyzer.kifu_analysis import ENGINE_REV, GOOD_GAP, RECHECK_TIMES, detect_format, load_kifu, mate_note
 from shogi_analyzer.service import (board_svg, ext_key, extend_rows, line_positions, lines_jp, move_list, position_svg,
                                     sfen_svg)
-from shogi_coach import auth, ideas, storage
+from shogi_coach import auth, ideas, live, storage
 from shogi_coach import trend as trend_job
 from shogi_coach.engine_client import get_client
 
@@ -73,7 +74,15 @@ def pct(x) -> str:
 
 
 def footer():
-    """どの画面の最後にも出すフッター（使っている将棋エンジン・評価関数のクレジット）。"""
+    """どの画面の最後にも出すフッター（使っている将棋エンジン・評価関数のクレジット）。再読み込みで戻れるよう、いまの画面も覚える。"""
+    ss = st.session_state
+    if ss.get("user") and ss.get("screen"):
+        live.keep(ss["user"], ss["screen"], ss)
+        # サーバーが入れ替わったときのために、保存した対局の番号も URL に置く（中身は本人しか開けない）
+        src_ = ss.get("src") or {}
+        want = {"s": ss["screen"], **({"g": src_["id"]} if ss.get("mode") == "study" and src_.get("saved") else {})}
+        if st.query_params.to_dict() != want:
+            st.query_params.from_dict(want)
     st.divider()
     st.caption(version.label())
     st.caption(credits.footer_markdown())
@@ -100,6 +109,22 @@ def stop():
 
 
 # ---- ログインと利用者の登録（利用者名とパスワード。管理者は tools/add_user.py でも追加できる） ----
+def sign_in(name):
+    """ログインした状態にする。再読み込みしても続くよう、トークンも作る（作れなくても、ログインはできる）。"""
+    st.session_state["user"] = name
+    try:
+        st.session_state["token"] = live.issue(name)
+    except Exception:
+        st.session_state["token"] = ""
+
+
+def cookie_token() -> str:
+    try:
+        return st.context.cookies.get(live.COOKIE) or ""
+    except Exception:
+        return ""
+
+
 def login_page():
     st.markdown("#### ログイン")
     if st.session_state.pop("reset_done", False):
@@ -117,7 +142,7 @@ def login_page():
             st.error(f"ログインの確認に失敗しました: {e}")
         else:
             if ok:
-                st.session_state["user"] = name.strip().lower()
+                sign_in(name.strip().lower())
                 st.rerun()
             st.error("利用者名かパスワードが違います")
     c1, c2 = st.columns(2)
@@ -142,7 +167,7 @@ def signup_page():
     st.caption("パスワードと生年月日は、読めない形で保存します。忘れたときは、生年月日で初期化できます。")
     if go:
         try:
-            st.session_state["user"] = auth.register(name, password, confirm, code, birth)
+            sign_in(auth.register(name, password, confirm, code, birth))
         except ValueError as e:
             st.error(str(e))
         except Exception as e:
@@ -175,8 +200,27 @@ def reset_page():
 
 
 def logout():
-    st.session_state.clear()
+    ss = st.session_state
+    try:
+        for t in {ss.get("token") or "", cookie_token()}:
+            live.revoke(t)
+    except Exception:
+        pass
+    live.forget(ss["user"])
+    ss.clear()
+    ss.update(cookie_seen=True, cookie_clear=True)
+    st.query_params.clear()
 
+
+if not st.session_state.get("user") and not st.session_state.get("cookie_seen"):  # 再読み込みしたとき
+    st.session_state["cookie_seen"] = True
+    try:
+        if back_user := live.check(cookie_token()):
+            st.session_state.update(user=back_user, token=cookie_token())
+    except Exception:
+        pass  # 確かめられなければ、ふつうにログインしてもらう
+if st.session_state.get("token") or st.session_state.get("cookie_clear"):
+    st.html(live.cookie_js(st.session_state.get("token") or ""), unsafe_allow_javascript=True)
 
 if not st.session_state.get("user"):
     with st.container(key="auth"):
@@ -189,6 +233,14 @@ if not st.session_state.get("user"):
             login_page()
     stop()
 user = st.session_state["user"]
+if not st.session_state.get("screen"):  # この画面での最初の描画。再読み込みなら、前の中身を戻す
+    asked = st.query_params.get("s", "")
+    asked = asked if re.fullmatch(r"[0-9a-f]{16}", asked) else ""
+    st.session_state["screen"] = asked or secrets.token_hex(8)
+    if before := live.restore(user, asked):
+        st.session_state.update(before)
+    elif st.query_params.get("g"):
+        st.session_state["reopen"] = st.query_params["g"]
 
 
 # ---- 自分の手番（先手／後手）の切り替え（発案者の指示 2026-10-15） ----
@@ -365,6 +417,7 @@ def password_section():
                 if by == "生年月日" and birth is None:
                     raise ValueError("生年月日を入れてください")
                 auth.change_password(user, old, p1, p2, birth=birth)
+                st.session_state["token"] = live.issue(user)  # 前のトークンは使えなくなるので、作り直す
                 st.success("変えました。次から新しいパスワードを使ってください。")
             except ValueError as e:
                 st.error(str(e))
@@ -737,7 +790,7 @@ def admin_page():
                                file_name=f"ideas_{datetime.now(JST):%Y%m%d}.csv", icon=":material/table_view:")
         if not shown:
             st.info("意見はありません。" if not rows else "この条件に合う意見はありません。")
-        for r in shown[:100]:
+        for r in paged(shown, "idea_page"):
             p = r["path"]
             with st.container(border=True):
                 st.caption(f'{str(r.get("at", ""))[:16].replace("T", " ")}　{r.get("kind", "")}　v{r.get("version", "")}　'
@@ -764,12 +817,25 @@ def admin_page():
                         st.button("消す", key=f"danger_idea_{p}", on_click=lambda p=p: ss.update(idea_delete=p))
                 except Exception as e:
                     st.error(f"保存できませんでした: {e}")
-        if len(shown) > 100:
-            st.caption(f"新しい100件を表示しています（全部で{len(shown)}件）。残りは CSV で見られます。")
     with t2:
         st.dataframe(pd.DataFrame([{"利用者名": u, "管理者": "○" if v.get("admin") else ""} for u, v in sorted(users.items())]),
                      hide_index=True, use_container_width=True)
         st.caption("パスワードは管理者にも分かりません。棋譜や印は表示しません。")
+
+
+PAGE = 20  # 1ページに出す件数
+
+
+def paged(items, key) -> list:
+    """PAGE 件を超えたら、ページに分けて、いまのページの分だけを返す。"""
+    pages = max(1, -(-len(items) // PAGE))
+    now = min(max(1, st.session_state.get(key) or 1), pages)
+    if pages > 1:
+        cols = st.container(horizontal=True, key=f"pages_{key}")
+        for n in range(1, pages + 1):
+            cols.button(str(n), key=f"{key}_{n}", type="primary" if n == now else "secondary",
+                        on_click=lambda n=n: st.session_state.update({key: n}), help=f"{n}ページ目")
+    return items[(now - 1) * PAGE:now * PAGE]
 
 
 def home():
@@ -792,7 +858,7 @@ def home():
         st.error(st.session_state["open_error"])
     if not games:
         st.caption("まだありません。棋譜入力で「保存に同意する」にチェックを入れて解析すると、ここから解析結果をいつでも開き直せます。")
-    for h in games[:30]:
+    for h in paged(games, "home_page"):
         c = h.get("counts", {})
         row = st.columns([4, 1, 1], vertical_alignment="center")
         row[0].markdown(f'**{h.get("created", "")}**　{h.get("label", "")}　{h.get("plies", "?")}手（{h.get("my_side", "")}）　'
@@ -994,7 +1060,7 @@ def confirm_save():
                      help="ログアウトするまで、この確認を出さずに保存しないで進めます。"):
             st.session_state["no_save_ok"] = True
             go(False)
-        st.caption("保存しない棋譜は、画面を閉じると消えます。AIには指し手と数値だけを送り、対局者名は送りません。")
+        st.caption("保存しない棋譜は、画面を閉じて1時間ほどで消えます。AIには指し手と数値だけを送り、対局者名は送りません。")
 
 
 def keep_always():
@@ -1090,6 +1156,9 @@ def kifu_zone():
                 st.rerun()
 
 
+if back_game := st.session_state.pop("reopen", None):  # サーバーが入れ替わっていた。保存した対局なら開き直す
+    open_game(back_game)
+    st.rerun()
 if st.session_state["mode"] == "home":
     home()
     stop()

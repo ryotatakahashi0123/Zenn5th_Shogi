@@ -37,6 +37,8 @@
 - **管理画面**（v2.1.0、発案者の指示 2026-12-21）: `app.admin_page`。管理者は `auth/users.json` の `admin: true`（`tools/add_user.py --admin` だけが付ける）。
   画面を開くたびに保存先で確かめる。利用者の棋譜・印は出さない。管理者の名前やパスワードをコード・文書に書かない。
   意見が届くと `ideas.send` が `idea_received` をログに出し、Cloud Monitoring がメールを送る（設定は `deploy/notify.sh`。宛先は引数で渡し、リポジトリに書かない）
+- **再読み込みで戻る**（v2.3.0）: `shogi_coach/live.py`。Cookie のトークン（保存先 `auth/sessions/` にハッシュだけ）と、メモリに取っておく画面の中身（`live.KEYS`、
+  URL の `s`）。画面をまたいで残す値を増やしたら `KEYS` に足す。web は1インスタンスの前提
 - **音声**: 音声ファイルは同梱しない（`tests/test_audio.py`）。足すときは `THIRD_PARTY_LICENSES.md` の「音声」に入手元とライセンスを書く
 - **色の役割**（発案者の指示 2026-12-21。GitHub のデザインに寄せる話は白紙）: オレンジ・赤 = ソフト（エンジンと決まった規則）、青 = AI（Gemini）が書いた部分だけ、
   緑 = ダウンロードだけ。`style.py` と `.streamlit/config.toml`。AIの部分は `st.container(key="ai_...")` に入れる
