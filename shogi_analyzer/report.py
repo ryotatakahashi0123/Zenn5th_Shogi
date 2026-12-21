@@ -316,15 +316,19 @@ def to_html(d: dict, kifu: Kifu) -> str:
     return "".join(o).replace("</ul><ul>", "") + "</body></html>"
 
 
+# ボタンの形のリンク（ダウンロード・印刷用ページ）。ほかのボタンと同じ大きさにする
+LINK_STYLE = ("display:flex;align-items:center;justify-content:center;text-align:center;box-sizing:border-box;min-height:48px;"
+              "padding:0.45rem 0.75rem;border:1px solid rgba(128,128,128,0.45);border-radius:6px;text-decoration:none;"
+              "font-weight:600;color:inherit;cursor:pointer;")
+
+
 def print_link(page_html: str, label: str = "印刷用ページを開く") -> str:
     """印刷用ページを新しいタブで開くリンク（st.html に JavaScript を許可して渡す）。
 
     ページは blob としてブラウザ内に作る。中身は base64 にして埋め込むので、この断片の中でHTMLとして解釈されない。
     """
     b64 = base64.b64encode(page_html.encode("utf-8")).decode("ascii")
-    return f"""<a id="furikaeri-print" target="_blank" rel="noopener" style="display:block;text-align:center;
-padding:0.45rem 0.75rem;border:1px solid rgba(128,128,128,0.45);border-radius:0.5rem;text-decoration:none;
-color:inherit;cursor:pointer;">{esc(label)}</a>
+    return f"""<a id="furikaeri-print" target="_blank" rel="noopener" style="{LINK_STYLE}">{esc(label)}</a>
 <script>
 (function () {{
   var bytes = Uint8Array.from(atob("{b64}"), function (c) {{ return c.charCodeAt(0); }});
@@ -347,9 +351,7 @@ def timed_download_link(data: bytes, stem: str, ext: str, label: str, mime: str 
     b64 = base64.b64encode(data).decode("ascii")
     uid = re.sub(r"[^a-z0-9_]", "", uid.lower()) or "dl"
     stem = re.sub(r'[\\/:*?"<>|\s]+', "_", stem).strip("_") or "kifu"
-    return f"""<a id="furikaeri-dl-{uid}" style="display:block;text-align:center;
-padding:0.45rem 0.75rem;border:1px solid rgba(128,128,128,0.45);border-radius:0.5rem;text-decoration:none;
-color:inherit;cursor:pointer;">{esc(label)}</a>
+    return f"""<a id="furikaeri-dl-{uid}" style="{LINK_STYLE}">{esc(label)}</a>
 <script>
 (function () {{
   var a = document.getElementById("furikaeri-dl-{uid}");

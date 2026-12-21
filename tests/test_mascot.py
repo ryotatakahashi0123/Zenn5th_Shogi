@@ -1,8 +1,6 @@
 """案内役のキャラクター（表情・セリフ・花丸）。エンジンは不要。"""
 import inspect
 
-import pytest
-
 from shogi_analyzer import mascot, regret
 
 
@@ -12,7 +10,7 @@ def gap(**kw):
 
 def test_every_group_has_line_and_every_face_has_image():
     assert set(mascot.MOVE_LINES) == set(regret.GROUP_KEYS)
-    assert {f for f, _ in mascot.MOVE_LINES.values()} <= set(mascot.FACES)
+    assert {f for f, _ in mascot.MOVE_LINES.values()} == {"match", "feeling", "data"}
     for face in mascot.FACES:
         assert mascot.image_uri(face).startswith("data:image/")
 
@@ -22,19 +20,6 @@ def test_asking_never_receives_engine_result():
     assert list(inspect.signature(mascot.asking).parameters) == ["ply", "mine", "marked", "total"]
     assert mascot.asking(3, True, False, 0)[1] == "この手、どう思った？"
     assert "2件" in mascot.asking(3, True, True, 2)[1]
-
-
-@pytest.mark.parametrize("kw, face", [
-    ({"match": [3]}, "match"),
-    ({"match": [3], "feeling_only": [5]}, "match"),            # 同じ数なら一致
-    ({"match": [3], "feeling_only": [5, 7]}, "feeling"),
-    ({"match": [3], "data_only": [5, 7, 9]}, "match"),         # データだけが多くても、一致を先に伝える
-    ({"data_only": [5]}, "data"),
-    ({"opp_match": [4], "opp_data_only": [6]}, "ask"),         # 相手の手は数えない
-    ({}, "ask"),
-])
-def test_overall(kw, face):
-    assert mascot.overall(gap(**kw))[0] == face
 
 
 def test_for_move_and_stamps():

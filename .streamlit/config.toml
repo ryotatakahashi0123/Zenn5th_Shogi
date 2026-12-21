@@ -1,0 +1,22 @@
+# 色と形。GitHub のデザインシステム Primer（https://primer.style）の色の役割分けを参考にしている:
+# 緑 = その画面でいちばん大事な操作、青 = リンク、薄い灰色 = 囲み。ロゴや画面そのものは真似しない
+[theme]
+baseRadius = "6px"
+showWidgetBorder = true
+[theme.light]
+primaryColor = "#1a7f37"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f6f8fa"
+textColor = "#1f2328"
+linkColor = "#0969da"
+borderColor = "#d1d9e0"
+[theme.light.sidebar]
+backgroundColor = "#f6f8fa"
+secondaryBackgroundColor = "#ffffff"
+[theme.dark]
+primaryColor = "#238636"
+backgroundColor = "#0d1117"
+secondaryBackgroundColor = "#151b23"
+textColor = "#f0f6fc"
+linkColor = "#4493f8"
+borderColor = "#3d444d"

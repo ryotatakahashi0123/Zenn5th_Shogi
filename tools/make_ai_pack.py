@@ -17,7 +17,8 @@ OUT = ROOT / "ai_pack"
 
 # 種類: (説明, app.py の見出しの番号, ほかのファイル)。app.py の見出しは app_sections の順（0 = 冒頭の共通部分）
 PACKS = {
-    "mascot": ("キャラクター・花丸・セリフ", [0], ["shogi_analyzer/mascot.py", "assets/mascot/README.md", "tests/test_mascot.py"]),
+    "mascot": ("キャラクター・感想戦・花丸・見た目", [0], ["shogi_analyzer/mascot.py", "shogi_analyzer/cast.py", "shogi_analyzer/style.py",
+               "assets/talk/index.html", ".streamlit/config.toml", "tests/test_cast.py", "assets/mascot/README.md", "tests/test_mascot.py"]),
     "ideas": ("アイデア・感想の受付", [0, 3], ["shogi_coach/ideas.py", "shogi_coach/storage.py", "tools/list_ideas.py", "tests/test_ideas.py"]),
     "login": ("ログイン・利用者登録", [0, 1], ["shogi_coach/auth.py", "tests/test_learn_auth.py"]),
     "input": ("棋譜の入力・最初の画面・保存した対局", [0, 2, 3], ["shogi_analyzer/entry.py", "shogi_analyzer/kifu_analysis.py",

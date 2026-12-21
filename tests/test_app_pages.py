@@ -44,3 +44,65 @@ def test_home_idea_and_back(app):
     assert at.text_area[0].value == ""
     click(at, "◀ 元の画面に戻る")
     assert at.session_state["mode"] == "home"
+
+
+KIF = (ROOT / "sample.kif").read_bytes()
+
+
+def key(at, k):
+    next(b for b in at.button if b.key == k).click()
+    return at.run()
+
+
+class FakeEngine:
+    """解析の代わりに、判定の無い行を返す。呼ばれたときの思考時間を覚える。"""
+    def __init__(self):
+        self.ms = []
+
+    def analyze_game(self, kifu, ms):
+        import cshogi
+        from shogi_analyzer.service import move_list
+        self.ms.append(ms)
+        return {"rows": [{**m, "move_usi": cshogi.move_to_usi(kifu.moves[m["ply"] - 1]), "best_before_usi": "7g7f", "label": "",
+                          "best_before_jp": "７六歩", "winrate_drop": 0.0, "winrate_sente": 0.5, "good": False, "good_gap": 0.0,
+                          "best_pv": [], "pv": []} for m in move_list(kifu)]}
+
+
+def test_thinking_time_from_sidebar_asks_before_change(app):
+    at = app.run()
+    key(at, "ms_open")
+    at.radio(key="pick_edit").set_value(1000).run()
+    key(at, "ms_next")
+    assert at.session_state["ms"] == 400  # 確かめるまでは変わらない
+    assert any("よろしいですか" in m.value for m in at.markdown)
+    key(at, "ms_no")
+    assert at.session_state["ms"] == 400 and not at.session_state["ms_edit"]
+    key(at, "ms_open")
+    at.radio(key="pick_edit").set_value(1000).run()
+    key(at, "ms_next")
+    key(at, "ms_ok")
+    assert at.session_state["ms"] == 1000 and at.session_state["ms_change"] is None
+    assert not at.exception
+
+
+def test_same_game_with_other_thinking_time_asks(app, monkeypatch):
+    from shogi_coach import engine_client
+    fake = FakeEngine()
+    monkeypatch.setattr(engine_client, "get_client", lambda: fake)
+    at = app.run()
+    key(at, "big_start")
+    at.session_state["no_save_ok"] = True
+    at.text_area(key="kifu_text").input(KIF.decode("cp932"))
+    at.radio(key="side_input").set_value("先手")
+    at.radio(key="pick_start").set_value(200)
+    key(at, "big_begin")
+    assert not at.exception
+    assert at.session_state["mode"] == "study" and at.session_state["ms"] == 200  # はじめての棋譜は、確認なしで使う
+    click(at, "◀ 棋譜の入力に戻る")
+    at.radio(key="side_input").set_value("先手")
+    at.radio(key="pick_start").set_value(1000)
+    key(at, "big_begin")
+    assert at.session_state["ms"] == 200 and at.session_state["ms_change"] == 1000
+    key(at, "ms_ok")
+    assert at.session_state["ms"] == 1000 and not at.exception
+    assert set(fake.ms) == {200, 1000}

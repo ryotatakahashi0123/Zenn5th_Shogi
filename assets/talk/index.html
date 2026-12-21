@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<style>
+  /* 感想戦の会話。GitHub の Pull request の会話のように、左に顔、右に見出し付きの囲みを並べる。
+     文は textContent で入れる（HTMLとして解釈しない）。読み上げはブラウザーの機能だけを使う。 */
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { font-family: "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, "Noto Sans JP", sans-serif;
+         font-size: 15px; line-height: 1.65; color: #1f2328; }
+  #wrap { padding: 2px; }
+  #bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  #bar button { font: inherit; font-weight: 600; min-height: 44px; padding: 6px 18px; border-radius: 6px; cursor: pointer;
+                border: 1px solid var(--line); background: var(--soft); color: inherit; }
+  #bar button:hover { border-color: var(--blue); }
+  #note { font-size: 13px; opacity: .8; }
+  .row { display: flex; gap: 12px; margin: 0 0 12px; }
+  .row img { width: 52px; height: 52px; border-radius: 50%; flex: none; border: 1px solid var(--line); box-sizing: border-box; }
+  .box { flex: 1 1 auto; min-width: 0; max-width: 720px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .head { background: var(--soft); border-bottom: 1px solid var(--line); padding: 3px 12px; font-size: 13px; }
+  .head b { margin-right: 8px; }
+  .head span { border: 1px solid var(--line); border-radius: 1em; padding: 0 8px; font-size: 12px; }
+  .text { padding: 8px 12px; }
+  .row.now .box { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+  .go { font: inherit; font-size: 13px; color: var(--blue); background: none; border: 0; padding: 4px 0; text-decoration: underline;
+        cursor: pointer; display: block; }
+  button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="bar"><button id="play" type="button">▶ 声で聞く</button><span id="note" role="status"></span></div><div id="talk"></div></div>
+<script>
+(function () {
+  function send(type, data) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*");
+  }
+  var $ = function (id) { return document.getElementById(id); };
+  var synth = window.speechSynthesis, lines = [], drawn = "", run = 0, playing = false, count = 0;
+  function height() { send("streamlit:setFrameHeight", { height: $("wrap").offsetHeight + 6 }); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+  function now(i) {
+    document.querySelectorAll(".row").forEach(function (r, k) { r.classList.toggle("now", k === i); });
+  }
+  function stop(text) {
+    run += 1; playing = false;
+    if (synth) synth.cancel();
+    now(-1);
+    $("play").textContent = "▶ 声で聞く";
+    $("note").textContent = text || "";
+    height();
+  }
+  // 日本語の声。端末の中の声を先に使う（文がほかの会社に送られにくいように）
+  function voices() {
+    var v = synth.getVoices().filter(function (x) { return /^ja/i.test(x.lang); });
+    var local = v.filter(function (x) { return x.localService; });
+    return local.length ? local : v;
+  }
+  // 将棋の手を読みやすくする（「▲３四飛」の記号、「(28)」の元の位置は読まない）
+  function spoken(t) { return t.replace(/[▲△☗☖]/g, "").replace(/[（(]\d\d[）)]/g, "").replace(/%/g, "パーセント"); }
+  function speak(i, me) {
+    if (me !== run) return;
+    if (i >= lines.length) { stop(); return; }
+    var s = lines[i], v = voices(), u = new SpeechSynthesisUtterance(spoken(s.text));
+    u.lang = "ja-JP"; u.pitch = s.pitch; u.rate = s.rate;
+    if (v.length) u.voice = v[["girl", "teacher_m", "teacher_f", "boy"].indexOf(s.who) % v.length];
+    u.onend = function () { speak(i + 1, me); };
+    u.onerror = function () { if (me === run) stop("声を出せませんでした。端末の読み上げの設定を確かめてください。"); };
+    now(i);
+    synth.speak(u);
+  }
+  $("play").addEventListener("click", function () {
+    if (playing) { stop(); return; }
+    if (!synth || !window.SpeechSynthesisUtterance) { stop("このブラウザーでは、声を出せません。"); return; }
+    if (synth.getVoices().length && !voices().length) { stop("この端末には、日本語の声が入っていません。"); return; }
+    synth.cancel();
+    run += 1; playing = true;
+    $("play").textContent = "■ 止める";
+    $("note").textContent = "音量に気を付けてください。";
+    speak(0, run);
+  });
+  function render(args, theme) {
+    var t = theme || {}, dark = t.base === "dark", root = document.documentElement.style;
+    root.setProperty("--line", dark ? "#3d444d" : "#d1d9e0");
+    root.setProperty("--soft", dark ? "#151b23" : "#f6f8fa");
+    root.setProperty("--blue", dark ? "#4493f8" : "#0969da");
+    if (t.textColor) document.body.style.color = t.textColor;
+    var key = JSON.stringify([args.lines, !!args.links]);
+    if (key === drawn) { height(); return; }  // 画面の描き直しで、読み上げを止めない
+    if (playing) stop();
+    drawn = key; lines = args.lines || [];
+    var talk = $("talk");
+    talk.textContent = "";
+    lines.forEach(function (s) {
+      var row = el("div", "row"), box = el("div", "box"), head = el("div", "head"), body = el("div", "text", s.text);
+      if (args.images[s.img]) {
+        var img = el("img"); img.src = args.images[s.img]; img.alt = ""; row.appendChild(img);
+      }
+      head.appendChild(el("b", "", s.name)); head.appendChild(el("span", "", s.role));
+      if (args.links && s.ply) {
+        var go = el("button", "go", s.ply + "手目の局面を見る"); go.type = "button";
+        go.addEventListener("click", function () {
+          count += 1;
+          send("streamlit:setComponentValue", { value: { ply: s.ply, n: Date.now() + "-" + count }, dataType: "json" });
+        });
+        body.appendChild(go);
+      }
+      box.appendChild(head); box.appendChild(body); row.appendChild(box); talk.appendChild(row);
+    });
+    height();
+  }
+  var last = null;
+  window.addEventListener("message", function (ev) {
+    if (ev.data && ev.data.type === "streamlit:render") { last = ev.data; render(ev.data.args, ev.data.theme); }
+  });
+  window.addEventListener("resize", height);
+  window.addEventListener("pagehide", function () { if (playing) stop(); });
+  if (synth) synth.getVoices();
+  send("streamlit:componentReady", { apiVersion: 1 });
+})();
+</script>
+</body>
+</html>

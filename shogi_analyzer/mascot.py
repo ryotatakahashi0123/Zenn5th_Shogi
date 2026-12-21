@@ -1,6 +1,6 @@
 """案内役のキャラクター（表情・セリフ・花丸）。エンジンもLLMも呼ばない純粋関数。
 
-表情とセリフは、regret.compare の結果から決まった規則で選ぶ（AIは選ばない。数値も新しく作らない）。
+説明の文は、regret.compare の結果から決まった規則で選ぶ（AIは選ばない。数値も新しく作らない）。
 印の入力中は asking だけを使う。asking は解析結果を受け取らないので、答えが漏れることはない。
 絵は assets/mascot/<表情>.png（無ければ .svg）。手書きの絵に差し替える方法は assets/mascot/README.md。
 """
@@ -13,11 +13,11 @@ from pathlib import Path
 from . import regret
 
 DIR = Path(__file__).resolve().parent.parent / "assets" / "mascot"
-FACES = {"ask": "問いかけている", "match": "うれしそう", "feeling": "考えている", "data": "驚いている", "read": "赤いペンで書いている"}
+FACES = {"ask": "問いかけている", "match": "うれしそう", "read": "赤いペンで書いている"}
 TYPES = [(".png", "image/png"), (".svg", "image/svg+xml")]  # 先にあるものを使う
 MAX_STAMPS = 12  # 1度に並べる花丸の数
 
-# 選んでいる手の区分（regret.SECTIONS のキー）→（表情, セリフ）
+# 選んでいる手の区分（regret.SECTIONS のキー）→（match / feeling / data, 説明）。感想戦（cast.move_talk）で先生が話す
 MOVE_LINES = {
     "match": ("match", "悪手だと思った手が、エンジンでも悪手候補でした。自分で気づけています。"),
     "feeling_only": ("feeling", "悪手だと思った手ですが、エンジンでは勝率がほとんど下がっていません。どこが気になりましたか？"),
@@ -43,28 +43,6 @@ def asking(ply: int, mine: bool, marked: bool, total: int) -> tuple[str, str]:
     if marked:
         return "ask", f"この手の印を預かりました（いま{total}件）。続けて次の手も見てみましょう。"
     return "ask", "この手、どう思った？" if mine else "相手のこの手、どう思った？"
-
-
-def _count(gap: dict, *keys: str) -> int:
-    return sum(len(gap.get(k, [])) for k in keys)
-
-
-def overall(gap: dict) -> tuple[str, str]:
-    """答え合わせ全体のセリフ。自分の手だけで決める。
-
-    規則（仮。発案者の確認待ち）: 一致があり、感覚だけ以上の数なら match、そうでなく感覚だけがあれば feeling、
-    どちらも無くデータだけがあれば data、何も無ければ ask。
-    """
-    same = _count(gap, "match", "good_match")
-    feel = _count(gap, "feeling_only", "good_feeling_only")
-    data = _count(gap, "data_only", "good_data_only")
-    if same and same >= feel:
-        return "match", f"自分の手では、感覚とエンジンの判定が{same}手で一致しました。"
-    if feel:
-        return "feeling", f"自分の手では、感覚だけの手が{feel}手ありました。エンジンとの見方の違いを確かめてみましょう。"
-    if data:
-        return "data", f"自分の手では、印を付けていない手がデータに{data}手あります。1つずつ見てみましょう。"
-    return "ask", "自分の手では、感覚とデータのずれは見つかりませんでした。気になる手を見返してみましょう。"
 
 
 def for_move(gap: dict, ply: int) -> tuple[str, str] | None:
