@@ -152,3 +152,23 @@ def test_old_analysis_can_be_redone_with_marks_kept(app, monkeypatch):
     assert not at.exception and fake.ms and 15 in at.session_state["marks"]
     assert not any(b.key == "reanalyze" for b in at.button)
     assert storage.load_game("tester", "20261220-0123456789ab")["result"]["engine_rev"] == ENGINE_REV
+
+
+def test_drill_page_shows_worst_position_and_ranking(app):
+    import cshogi
+    from shogi_analyzer.kifu_analysis import load_kifu
+    from shogi_analyzer.service import move_list
+    kifu = load_kifu(KIF, "a.kif")
+    rows = [{**m, "move_usi": cshogi.move_to_usi(kifu.moves[m["ply"] - 1]), "winrate_drop": 0.0, "best_before_usi": None}
+            for m in move_list(kifu)]
+    rows[2].update(winrate_drop=0.35, best_before_usi="1g1f" if rows[2]["move_usi"] != "1g1f" else "9g9f")
+    gid = "20261222-0123456789ab"
+    storage.save_kifu("tester", gid, "a.kif", KIF)
+    storage.save_json("tester", gid, "summary", {"games": 1, "label": "a.kif"})
+    storage.save_json("tester", gid, "result", {"label": "a.kif", "my_side": rows[2]["side"], "rows": rows, "marks": []})
+    storage.save_drill("tester", {"log": [{"id": f"{gid}:3", "ok": True, "sec": 4.2, "at": ""}]})
+    at = key(app.run(), "drill_home")
+    assert not at.exception
+    text = " ".join(c.value for c in at.caption)
+    assert "1 / 1問" in text and "3手目" in text and "自己ベスト 4.2秒" in text
+    assert at.dataframe[0].value["自己ベスト(秒)"].tolist() == [4.2]

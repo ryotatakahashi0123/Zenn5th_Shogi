@@ -12,6 +12,7 @@
          font-size: 15px; line-height: 1.65; color: #2b211b; }
   #wrap { padding: 2px; }
   #bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  #bar[hidden] { display: none; }
   #bar button { font: inherit; font-weight: 700; min-height: 44px; padding: 6px 18px; border-radius: 12px; cursor: pointer;
                 border: 1px solid var(--line); background: var(--soft); color: inherit; }
   #bar button:hover { border-color: var(--accent); }
@@ -28,14 +29,16 @@
 </style>
 </head>
 <body>
-<div id="wrap"><div id="bar"><button id="play" type="button">▶ 声で聞く</button><span id="note" role="status"></span></div><div id="talk"></div></div>
+<div id="wrap"><div id="bar" hidden><button id="play" type="button">▶ 声で聞く</button><span id="note" role="status"></span></div><div id="talk"></div></div>
 <script>
 (function () {
   function send(type, data) {
     window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*");
   }
   var $ = function (id) { return document.getElementById(id); };
-  var synth = window.speechSynthesis, lines = [], drawn = "", run = 0, playing = false, count = 0;
+  // 声で聞くは外している（発案者の指示 2026-12-22。端末の声の権利を確かめるまで）。戻すときは VOICE を true にし、#bar の hidden を外す
+  var VOICE = false;
+  var synth = VOICE ? window.speechSynthesis : null, lines = [], drawn = "", run = 0, playing = false, count = 0;
   function height() { send("streamlit:setFrameHeight", { height: $("wrap").offsetHeight + 6 }); }
   function el(tag, cls, text) {
     var e = document.createElement(tag);

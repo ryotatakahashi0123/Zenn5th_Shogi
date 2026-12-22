@@ -144,3 +144,13 @@ def save_trend(user: str, obj: dict) -> str:
 def load_trend(user: str) -> dict | None:
     raw = get(f"{_user_dir(user)}/trend.json")
     return json.loads(raw) if raw else None
+
+
+def save_drill(user: str, obj: dict) -> str:
+    """次の一手の復習の記録（回答ごとの正解と秒数）。"""
+    return put(f"{_user_dir(user)}/drill.json", json.dumps(obj, ensure_ascii=False), "application/json")
+
+
+def load_drill(user: str) -> dict:
+    raw = get(f"{_user_dir(user)}/drill.json")
+    return json.loads(raw) if raw else {"log": []}
