@@ -34,7 +34,7 @@ def test_login_page_shows_version():
 def test_home_idea_and_back(app):
     at = app.run()
     assert not at.exception
-    click(at, "アイデア・感想を送る")
+    click(at, "感想を送る")
     click(at, "送る")  # 空のままでは送れない
     assert at.error and not ideas.load_all()
     at.text_area[1].input("ボタンを大きくしてほしい")
@@ -45,7 +45,7 @@ def test_home_idea_and_back(app):
     a = ideas.load_all()[0]["answers"]
     assert a == {"exp": "ルールを知らない", "overall": 5, "clear": 4, "wish": "ボタンを大きくしてほしい", "again": "ぜひ使いたい"}
     assert at.text_area[1].value == ""
-    click(at, "◀ 元の画面に戻る")
+    click(at, "戻る")
     assert at.session_state["mode"] == "home"
 
 
@@ -101,7 +101,7 @@ def test_same_game_with_other_thinking_time_asks(app, monkeypatch):
     key(at, "big_begin")
     assert not at.exception
     assert at.session_state["mode"] == "study" and at.session_state["ms"] == 200  # はじめての棋譜は、確認なしで使う
-    click(at, "◀ 棋譜の入力に戻る")
+    click(at, "棋譜入力")
     at.radio(key="side_input").set_value("先手")
     at.radio(key="pick_start").set_value(1000)
     key(at, "big_begin")
