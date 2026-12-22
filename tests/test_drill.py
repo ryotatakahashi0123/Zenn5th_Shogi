@@ -29,16 +29,23 @@ def test_skips_small_drops_and_best_moves():
     assert len(drill.problems([game([row(1, "▲", "7g7f", "2g2f", drill.MIN_DROP)])])) == 1
 
 
-def test_judge_log_and_ranking_by_best_time():
-    ps = [{"id": "a:1", "best": "2g2f"}, {"id": "a:3", "best": "6g6f"}, {"id": "b:5", "best": "1g1f"}]
+def test_judge_and_time_log():
+    ps = [{"id": "a:1", "best": "2g2f", "label": "A", "ply": 1}, {"id": "b:5", "best": "1g1f", "label": "B", "ply": 5}]
     assert drill.judge(ps[0], "2g2f") and not drill.judge(ps[0], "7g7f")
     log = []
-    for pid, ok, sec in [("a:1", True, 12.0), ("a:1", True, 5.04), ("a:3", True, 8), ("b:5", False, 3), ("gone:1", True, 1)]:
+    for pid, ok, sec in [("a:1", True, 12.0), ("a:1", False, 5.04), ("b:5", False, 3), ("gone:1", True, 1)]:
         log = drill.add(log, pid, ok, sec, "2026-12-22")
     s = drill.stats(log)
-    assert s["a:1"] == {"tries": 2, "ok": 2, "best": 5.0} and s["b:5"]["best"] is None
-    rank = drill.ranking(log, ps)
-    assert [(r["rank"], r["id"], r["best"]) for r in rank] == [(1, "a:1", 5.0), (2, "a:3", 8.0)]  # 不正解だけ・消えた局面は出さない
+    assert s["a:1"] == {"tries": 2, "ok": 1, "last": 5.0} and s["b:5"]["ok"] == 0
+    h = drill.history(log, ps)
+    assert [(x["id"], x["label"], x["sec"]) for x in h] == [("gone:1", "gone", 1.0), ("b:5", "B", 3.0), ("a:1", "A", 5.0),
+                                                            ("a:1", "A", 12.0)]  # 新しい順
+    assert not hasattr(drill, "ranking")  # 順位は付けない（発案者の指示 2026-12-22）
+
+
+def test_problem_keeps_my_side():
+    ps = drill.problems([game([row(2, "△", "3c3d", "8c8d", 0.3)], side="△")])
+    assert ps[0]["side"] == "△"
 
 
 def test_log_keeps_latest():
@@ -46,3 +53,17 @@ def test_log_keeps_latest():
     for i in range(drill.MAX_LOG + 3):
         log = drill.add(log, f"x:{i}", True, 1, "")
     assert len(log) == drill.MAX_LOG and log[-1]["id"] == f"x:{drill.MAX_LOG + 2}"
+
+
+def test_problem_pdf_and_flipped_boards():
+    import cshogi
+    from shogi_analyzer import entry, report
+    from shogi_analyzer.service import to_svg
+    ps = drill.problems([game([row(1, "▲", "7g7f", "2g2f", 0.3)])]) + drill.problems([game([row(2, "△", "3c3d", "8c8d", 0.3)], side="△")])
+    assert report.drill_pdf(ps, "2026-12-22").startswith(b"%PDF")
+    b = cshogi.Board()
+    normal, flip = to_svg(b, None, 1), to_svg(b, None, 1, flip=True)
+    # 反転すると、先手の玉（5九）は上（y=10.5）に後手側の向きで、後手の玉は下に先手側の向きで描く
+    assert '<use xlink:href="#black-king" x="100.5" y="170.5" />' in normal
+    assert '<use xlink:href="#white-king" x="100.5" y="10.5" />' in flip and '<use xlink:href="#black-king" x="100.5" y="170.5" />' in flip
+    assert entry.board_svg(b, sel="7g", flip=True).count('<rect x="140.5" y="50.5"') == 1  # 7七 は反転すると左から7列目・上から3行目

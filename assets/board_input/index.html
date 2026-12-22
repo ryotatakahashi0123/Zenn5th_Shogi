@@ -68,11 +68,12 @@
         var x = (ev.clientX - r.left) / r.width * g.width, y = (ev.clientY - r.top) / r.height * g.height;
         var col = Math.floor((x - g.x) / g.cell), row = Math.floor((y - g.y) / g.cell);
         if (col < 0 || col > 8 || row < 0 || row > 8) return;
+        if (args.flip) { col = 8 - col; row = 8 - row; }  // 後手が手前の図（反転）
         pick(String(9 - col) + "abcdefghi".charAt(row));
       });
     }
-    hand(document.getElementById("top"), "☖後手の持駒", args.top || []);
-    hand(document.getElementById("bottom"), "☗先手の持駒", args.bottom || []);
+    hand(document.getElementById("top"), args.flip ? "☗先手の持駒" : "☖後手の持駒", args.top || []);
+    hand(document.getElementById("bottom"), args.flip ? "☖後手の持駒" : "☗先手の持駒", args.bottom || []);
     send("streamlit:setFrameHeight", { height: document.getElementById("wrap").offsetHeight + 4 });
   }
   var last = null;

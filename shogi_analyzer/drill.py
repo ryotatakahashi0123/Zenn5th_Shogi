@@ -1,7 +1,7 @@
 """次の一手の復習（発案者の指示 2026-12-22）。
 
 保存した対局から、自分の手で勝率が大きく下がった局面を「まずかった順」に選び、最善手を当てる問題にする。
-自分で印を付けた手は優先する。答えた記録（正解か・回答時間）を残し、正解した局面を回答時間の自己ベスト順に並べる。
+自分で印を付けた手は優先する。答えた記録（正解か・回答時間）を残す。順位付け（タイムアタック）はしない（発案者の指示 2026-12-22）。
 画面（app.py）に規則を書かず、ここに置く（別の画面からも呼べるように）。
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ def problems(games: list[dict], limit: int = MAX_PROBLEMS) -> list[dict]:
             ply = int(r["ply"])
             sfen = start_sfen(kifu, ply)
             out.append({"id": f'{g["game_id"]}:{ply}', "game_id": g["game_id"], "label": g.get("label") or g["game_id"],
-                        "ply": ply, "sfen": sfen, "best": best, "best_jp": _jp(sfen, best),
+                        "ply": ply, "side": me, "sfen": sfen, "best": best, "best_jp": _jp(sfen, best),
                         "played_jp": _jp(sfen, r.get("move_usi") or ""), "drop": drop, "marked": ply in marked,
                         "score": drop + (MARK_BONUS if ply in marked else 0)})
     out.sort(key=lambda p: -p["score"])
@@ -60,20 +60,21 @@ def add(log: list[dict], pid: str, ok: bool, sec: float, at: str) -> list[dict]:
 
 
 def stats(log: list[dict]) -> dict[str, dict]:
-    """局面ごとの（回答数, 正解数, 自己ベストの秒数。正解が無ければ None）。"""
+    """局面ごとの（回答数, 正解数, 最後の回答の秒数）。"""
     out: dict[str, dict] = {}
     for a in log:
-        s = out.setdefault(a["id"], {"tries": 0, "ok": 0, "best": None})
+        s = out.setdefault(a["id"], {"tries": 0, "ok": 0, "last": None})
         s["tries"] += 1
-        if a["ok"]:
-            s["ok"] += 1
-            s["best"] = a["sec"] if s["best"] is None else min(s["best"], a["sec"])
+        s["ok"] += bool(a["ok"])
+        s["last"] = a["sec"]
     return out
 
 
-def ranking(log: list[dict], probs: list[dict]) -> list[dict]:
-    """正解した局面を、回答時間の自己ベストが速い順に並べる（1位から）。いまの問題に無い局面は出さない。"""
-    st_, by = stats(log), {p["id"]: p for p in probs}
-    rows = [{**by[k], **v} for k, v in st_.items() if k in by and v["best"] is not None]
-    rows.sort(key=lambda r: (r["best"], -r["ok"]))
-    return [{**r, "rank": i} for i, r in enumerate(rows, start=1)]
+def history(log: list[dict], probs: list[dict], limit: int = 100) -> list[dict]:
+    """回答の記録を新しい順に（いまの問題に無い局面も、ID のまま出す）。"""
+    by = {p["id"]: p for p in probs}
+    out = []
+    for a in reversed(log[-limit:]):
+        p = by.get(a["id"])
+        out.append({**a, "label": p["label"] if p else a["id"].split(":")[0], "ply": p["ply"] if p else None})
+    return out

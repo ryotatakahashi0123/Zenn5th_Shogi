@@ -154,7 +154,7 @@ def test_old_analysis_can_be_redone_with_marks_kept(app, monkeypatch):
     assert storage.load_game("tester", "20261220-0123456789ab")["result"]["engine_rev"] == ENGINE_REV
 
 
-def test_drill_page_shows_worst_position_and_ranking(app):
+def test_drill_page_shows_worst_position_list_and_log(app):
     import cshogi
     from shogi_analyzer.kifu_analysis import load_kifu
     from shogi_analyzer.service import move_list
@@ -170,5 +170,7 @@ def test_drill_page_shows_worst_position_and_ranking(app):
     at = key(app.run(), "drill_home")
     assert not at.exception
     text = " ".join(c.value for c in at.caption)
-    assert "1 / 1問" in text and "3手目" in text and "自己ベスト 4.2秒" in text
-    assert at.dataframe[0].value["自己ベスト(秒)"].tolist() == [4.2]
+    assert "1 / 1問" in text and "3手目" in text and "前回 4.2秒" in text
+    assert [t.label for t in at.tabs] == ["問題", "一覧", "記録"]
+    assert any(b.key == "drill_flip" for b in at.button)
+    assert at.dataframe[0].value["秒"].tolist() == [4.2] and at.dataframe[0].value["結果"].tolist() == ["正解"]
