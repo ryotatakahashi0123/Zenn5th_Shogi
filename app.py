@@ -31,7 +31,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from shogi_analyzer import (alts, cast, coach_view, credits, entry, learn, mascot, overview, regret, report, style, thinking,
+from shogi_analyzer import (alts, cast, coach_view, credits, drill, entry, learn, mascot, overview, regret, report, style, thinking,
                             version)
 from shogi_analyzer.kifu_analysis import ENGINE_REV, GOOD_GAP, RECHECK_TIMES, detect_format, load_kifu, mate_note
 from shogi_analyzer.service import (board_svg, ext_key, extend_rows, line_positions, lines_jp, move_list, position_svg,
@@ -849,11 +849,128 @@ def paged(items, key) -> list:
     return items[(now - 1) * PAGE:now * PAGE]
 
 
+# 次の一手の復習（発案者の指示 2026-12-22。規則は shogi_analyzer/drill.py）
+def drill_set(refresh=False) -> list[dict]:
+    """保存した対局から、まずかった順の問題を作る（画面を開いているあいだ覚えておく）。"""
+    ss = st.session_state
+    if refresh or "drill_probs" not in ss:
+        games = []
+        for h in sorted(history(), key=lambda h: h["game_id"], reverse=True)[:30]:
+            if h.get("pending"):
+                continue
+            try:
+                g = storage.load_game(user, h["game_id"])
+                if g and g["result"] and g["result"].get("rows"):
+                    games.append({"game_id": h["game_id"], "label": g["result"].get("label") or h.get("label"),
+                                  "kifu": load_kifu(g["data"], g["name"]), "result": g["result"]})
+            except Exception:
+                continue
+        ss["drill_probs"] = drill.problems(games)
+        try:
+            ss["drill_log"] = storage.load_drill(user).get("log", [])
+        except Exception:
+            ss["drill_log"] = []
+    return ss["drill_probs"]
+
+
+def open_drill():
+    for k in ("drill_probs", "drill_i", "drill_done"):
+        st.session_state.pop(k, None)
+    st.session_state["mode"] = "drill"
+
+
+def drill_go(i):
+    st.session_state.update(drill_i=i, drill_moves=[], drill_sel=None, drill_promo=None, drill_done=None,
+                            drill_t0=time.time())
+
+
+def drill_answer(p, usi):
+    ss = st.session_state
+    sec = time.time() - (ss.get("drill_t0") or time.time())
+    ok = drill.judge(p, usi)
+    ss["drill_log"] = drill.add(ss.get("drill_log", []), p["id"], ok, sec, datetime.now(JST).isoformat(timespec="seconds"))
+    ss["drill_done"] = {"ok": ok, "sec": round(sec, 1), "usi": usi}
+    try:
+        storage.save_drill(user, {"log": ss["drill_log"]})
+    except Exception:
+        pass
+
+
+def drill_page():
+    ss = st.session_state
+    st.button("ホーム", key="home_drill", icon=":material/home:", on_click=set_mode, args=("home",))
+    st.markdown("#### 次の一手")
+    probs = drill_set()
+    if not probs:
+        st.caption("まだ問題がありません。対局を保存して解析すると、まずかった局面が問題になります。")
+        return
+    if ss.get("drill_i") is None or ss["drill_i"] >= len(probs):
+        drill_go(0)
+    i, p = ss["drill_i"], probs[ss["drill_i"]]
+    stats = drill.stats(ss.get("drill_log", []))
+    s = stats.get(p["id"], {})
+    tab_q, tab_rank = st.tabs(["問題", "順位"])
+    with tab_q:
+        st.caption(f'{i + 1} / {len(probs)}問　{p["label"]}　{p["ply"]}手目' + ("　★印" if p["marked"] else "")
+                   + (f'　自己ベスト {s["best"]}秒' if s.get("best") is not None else ""))
+        done = ss.get("drill_done")
+        board, _ = entry.replay(ss.get("drill_moves", []), p["sfen"])
+        turn = 0 if board.turn == cshogi.BLACK else 1
+        sel, promo = ss.get("drill_sel"), ss.get("drill_promo")
+        goals = entry.targets(board, sel) if sel and not done else set()
+
+        def hand(side):
+            return [{"key": k, "label": sym + (str(n) if n > 1 else ""), "enabled": side == turn and not done,
+                     "selected": side == turn and sel == k} for k, sym, n in entry.hand(board, side)]
+        last = None
+        if ss.get("drill_moves"):
+            before, _ = entry.replay([], p["sfen"])
+            last = before.move_from_usi(ss["drill_moves"][0])
+        ev = board_input(svg=entry.board_svg(board, last, sel, goals), geom=entry.GEOM, top=hand(1), bottom=hand(0),
+                         locked=bool(promo) or bool(done), key=f"drill_board_{p['id']}", default=None)
+        if ev and ev.get("n") != ss.get("drill_seen") and not done:
+            ss["drill_seen"] = ev["n"]
+            mv, sel_, promo_ = entry.click([], sel, str(ev.get("key", "")), p["sfen"])
+            ss.update(drill_sel=sel_, drill_promo=promo_)
+            if mv:
+                ss["drill_moves"] = mv[:1]
+                drill_answer(p, mv[0])
+            st.rerun()
+        if promo and not done:
+            q1, q2 = st.columns(2)
+            for col, usi, name in ((q1, promo[1], "成る"), (q2, promo[0], "成らない")):
+                if col.button(name, key=f"drill_{name}", use_container_width=True):
+                    ss.update(drill_moves=[usi], drill_sel=None, drill_promo=None)
+                    drill_answer(p, usi)
+                    st.rerun()
+        if done:
+            (st.success if done["ok"] else st.error)(
+                ("正解" if done["ok"] else "不正解") + f'（{done["sec"]}秒）　最善 {p["best_jp"]}　実戦 {p["played_jp"]}'
+                + f'（勝率 -{p["drop"]:.0%}）')
+        else:
+            st.caption("自分の番です。一番良い手を指してください。")
+        b1, b2, b3 = st.columns(3)
+        b1.button("前", key="drill_prev", icon=":material/chevron_left:", on_click=drill_go, args=(max(0, i - 1),),
+                  disabled=i == 0, use_container_width=True)
+        b2.button("もう一度", key="drill_again", icon=":material/replay:", on_click=drill_go, args=(i,), use_container_width=True)
+        b3.button("次", key="drill_next", icon=":material/chevron_right:", type="primary" if done else "secondary",
+                  on_click=drill_go, args=((i + 1) % len(probs),), use_container_width=True)
+    with tab_rank:
+        rank = drill.ranking(ss.get("drill_log", []), probs)
+        if not rank:
+            st.caption("正解すると、回答時間の速い順に並びます。")
+        else:
+            st.dataframe([{"順位": r["rank"], "自己ベスト(秒)": r["best"], "正解/回答": f'{r["ok"]}/{r["tries"]}',
+                           "対局": r["label"], "手": f'{r["ply"]}手目'} for r in rank], hide_index=True, use_container_width=True)
+
+
 def home():
     """初期画面。棋譜入力モードへの入口。"""
     st.html(style.steps_html(0))
     st.button("棋譜を入力", key="big_start", icon=":material/add_circle:", type="primary", on_click=set_mode, args=("input",),
               use_container_width=True)
+    st.button("次の一手", key="drill_home", icon=":material/quiz:", on_click=open_drill, use_container_width=True,
+              help="保存した対局の、まずかった局面を復習します。")
     if st.session_state["src"]:
         resume_button(st.session_state["src"])
     first = not history()
@@ -1178,6 +1295,9 @@ if st.session_state["mode"] == "idea":
     stop()
 if st.session_state["mode"] == "admin":
     admin_page()
+    stop()
+if st.session_state["mode"] == "drill":
+    drill_page()
     stop()
 if st.session_state["mode"] == "input" or not st.session_state["src"]:
     kifu_zone()

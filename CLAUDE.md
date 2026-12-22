@@ -39,6 +39,8 @@
   意見が届くと `ideas.send` が `idea_received` をログに出し、Cloud Monitoring がメールを送る（設定は `deploy/notify.sh`。宛先は引数で渡し、リポジトリに書かない）
 - **再読み込みで戻る**（v2.3.0）: `shogi_coach/live.py`。Cookie のトークン（保存先 `auth/sessions/` にハッシュだけ）と、メモリに取っておく画面の中身（`live.KEYS`、
   URL の `s`）。画面をまたいで残す値を増やしたら `KEYS` に足す。web は1インスタンスの前提
+- **次の一手**（v2.7.0、発案者の指示 2026-12-22）: `shogi_analyzer/drill.py`（純粋関数）と `app.drill_page`。保存した対局の自分の手で勝率が `MIN_DROP` 以上下がった局面を、まずかった順（印を付けた手は `MARK_BONUS` だけ前）に問題にする。正解はエンジンの最善手と同じ手だけ。回答（正解・秒数）は `games/<利用者>/drill.json`。順位は回答時間の自己ベスト順（発案者の選択）
+- **声で聞くは外している**（2026-12-22、発案者の指示。端末の声の権利を確かめるまで。`assets/talk/index.html` の `VOICE`）
 - **音声**: 音声ファイルは同梱しない（`tests/test_audio.py`）。足すときは `THIRD_PARTY_LICENSES.md` の「音声」に入手元とライセンスを書く
 - **色の役割**（発案者の指示 2026-12-21。GitHub のデザインに寄せる話は白紙）: オレンジ・赤 = ソフト（エンジンと決まった規則）、青 = AI（Gemini）が書いた部分だけ、
   緑 = ダウンロードだけ。`style.py` と `.streamlit/config.toml`。AIの部分は `st.container(key="ai_...")` に入れる
