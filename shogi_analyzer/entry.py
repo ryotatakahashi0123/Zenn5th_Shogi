@@ -47,6 +47,9 @@ def choose(board: cshogi.Board, sel: str, sq: str) -> list[str]:
 def click(moves: list[str], sel: str | None, key: str, sfen: str = "") -> tuple[list[str], str | None, list[str] | None]:
     """マスか持ち駒（key）を押したあとの（手順, 選んでいる駒, 成る・成らないの候補）。
 
+    画面では、同じ規則をブラウザーの中（assets/board_input/index.html の pick）で動かし、決まった1手だけをサーバーに送る。
+    規則を変えるときは両方を直す。
+
     駒を選ぶ → 行き先を押す、の順で1手になる。成る・成らないの両方が指せるときは、手を進めずに候補を返す。
     指せない場所を押したら、選び直しになる（押した場所に動かせる駒があれば、それを選ぶ）。
     """
