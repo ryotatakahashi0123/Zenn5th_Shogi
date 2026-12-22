@@ -307,7 +307,7 @@ def line_positions(kifu: Kifu, row: dict, ext: dict | None = None) -> dict:
 
 
 def position_svg(sfen: str, last_usi: str | None = None, before: str | None = None, scale: float = 2.0,
-                 background: str = "#f5deb3") -> str:
+                 background: str = "#f5deb3", flip: bool = False) -> str:
     """SFEN の局面図（画面用）。last_usi の手（before の局面で指した手）のマスに色を付ける。盤の色を敷き、成り駒は赤。"""
     board, last = cshogi.Board(sfen), None
     if last_usi and before:
@@ -315,7 +315,7 @@ def position_svg(sfen: str, last_usi: str | None = None, before: str | None = No
             last = cshogi.Board(before).move_from_usi(last_usi) or None
         except Exception:
             last = None
-    head, rest = to_svg(board, last, scale).split(">", 1)
+    head, rest = to_svg(board, last, scale, flip).split(">", 1)
     return f'{head}><rect width="100%" height="100%" fill="{background}"/>{rest}'
 
 
@@ -371,25 +371,58 @@ def king_glyphs(svg: str) -> str:
     return re.sub(r'(<g id="white-king"[^>]*><text[^>]*>)&#29579;', r"\1&#29577;", svg)
 
 
-def to_svg(board: cshogi.Board, lastmove: int | None = None, scale: float = 2.0) -> str:
-    """cshogi の局面図（SVG）に、成り駒の色を付け、後手の玉を「玉」にしたもの。"""
-    return king_glyphs(red_promoted(str(board.to_svg(lastmove=lastmove, scale=scale))))
+def to_svg(board: cshogi.Board, lastmove: int | None = None, scale: float = 2.0, flip: bool = False) -> str:
+    """cshogi の局面図（SVG）に、成り駒の色を付け、後手の玉を「玉」にしたもの。flip なら後手を手前にする。"""
+    svg = str(board.to_svg(lastmove=lastmove, scale=scale))
+    return king_glyphs(red_promoted(flip_svg(svg) if flip else svg))
 
 
-def board_svg(kifu: Kifu, ply: int, scale: float = 2.0, background: str | None = "#f5deb3") -> str:
+FLIP_W, FLIP_H = 221, 201  # 盤（cshogi の図の 20.5〜200.5 × 10.5〜190.5）を180度回すときの x・y の和（+ マスの幅）
+
+
+def flip_svg(svg: str) -> str:
+    """cshogi の図を、後手が手前の向きにする（発案者の指示 2026-12-22）。
+
+    駒とマスの色は位置を180度回し、駒の向き（black/white の図形）を入れ替える。筋・段の数字は読める向きのまま並べ直し、
+    持ち駒の文字は図の中心で180度回す（後手の持ち駒が右下、先手の持ち駒が左上になる）。
+    """
+    head, rest = svg.split("</defs>", 1)
+
+    def use(m):
+        color = {"black": "white", "white": "black"}[m.group(1)]
+        return f'<use xlink:href="#{color}-{m.group(2)}" x="{FLIP_W - float(m.group(3)) - 20:g}" y="{FLIP_H - float(m.group(4)) - 20:g}" />'
+
+    def rect(m):
+        return f'<rect x="{FLIP_W - float(m.group(1)) - 20:g}" y="{FLIP_H - float(m.group(2)) - 20:g}" width="20" height="20" fill="{m.group(3)}" />'
+
+    rest = re.sub(r'<use xlink:href="#(black|white)-([a-z-]+)" x="([\d.]+)" y="([\d.]+)" />', use, rest)
+    rest = re.sub(r'<rect x="([\d.]+)" y="([\d.]+)" width="20" height="20" fill="([^"]+)" />', rect, rest)
+    labels = ("<g>" + "".join(f'<text font-family="serif" text-anchor="middle" font-size="9" x="{30.5 + 20 * i}" y="8">{i + 1}</text>'
+                              for i in range(9))
+              + "".join(f'<text font-family="serif" font-size="9" x="203.5" y="{23 + 20 * i}">{c}</text>'
+                        for i, c in enumerate("九八七六五四三二一")) + "</g>")
+    rest = re.sub(r'<g><text font-family="serif" text-anchor="middle" font-size="9".*?</g>', lambda _: labels, rest, count=1)
+    i = rest.find('<text font-family="serif" font-size="14"')
+    if i >= 0:
+        end = rest.rindex("</svg>")
+        rest = rest[:i] + '<g transform="rotate(180 115 96)">' + rest[i:end] + "</g>" + rest[end:]
+    return head + "</defs>" + rest
+
+
+def board_svg(kifu: Kifu, ply: int, scale: float = 2.0, background: str | None = "#f5deb3", flip: bool = False) -> str:
     """ply手目を指した後の局面図（SVG）。その手のマスを強調する。0 は開始局面。
 
     cshogi の図は背景が透明なので、暗い画面でも見えるよう盤の色を敷く（印刷用は None で敷かない）。
     """
     board, last = board_after(kifu, ply)
-    svg = to_svg(board, last, scale)
+    svg = to_svg(board, last, scale, flip)
     if not background:
         return svg
     head, rest = svg.split(">", 1)
     return f'{head}><rect width="100%" height="100%" fill="{background}"/>{rest}'
 
 
-def sfen_svg(sfen: str, scale: float = 2.0, background: str = "#f5deb3") -> str:
+def sfen_svg(sfen: str, scale: float = 2.0, background: str = "#f5deb3", flip: bool = False) -> str:
     """SFEN の局面図（画面用。盤の色を敷き、成り駒は赤）。"""
-    head, rest = to_svg(cshogi.Board(sfen), None, scale).split(">", 1)
+    head, rest = to_svg(cshogi.Board(sfen), None, scale, flip).split(">", 1)
     return f'{head}><rect width="100%" height="100%" fill="{background}"/>{rest}'

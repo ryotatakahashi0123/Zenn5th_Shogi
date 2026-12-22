@@ -68,6 +68,27 @@ st.title("ふりかえり将棋")
 JST = timezone(timedelta(hours=9))
 
 
+# 盤の向き（発案者の指示 2026-12-22）: 自分が後手なら後手を手前にする。「反転」でいつでも逆にできる
+def flipped(side_mark: str | None = None) -> bool:
+    """side_mark（"▲" / "△"。省略するとサイドバーの手番）の側を手前にするか。反転ボタンで逆にする。"""
+    side_mark = side_mark or regret.SIDES.get(st.session_state.get("side", "先手"), "▲")
+    return (side_mark == "△") != bool(st.session_state.get("flip_swap"))
+
+
+def flip_toggle():
+    st.session_state["flip_swap"] = not st.session_state.get("flip_swap")
+
+
+def flip_button(key: str, container=st):
+    container.button("反転", key=key, icon=":material/swap_vert:", on_click=flip_toggle, use_container_width=True,
+                     help="盤の上下を入れ替えます。")
+
+
+def hands_args(hand, flip: bool) -> dict:
+    """入力用の盤の持ち駒（上・下）。反転なら先手の持ち駒が上。"""
+    return {"top": hand(0), "bottom": hand(1), "flip": True} if flip else {"top": hand(1), "bottom": hand(0), "flip": False}
+
+
 def pct(x) -> str:
     """割合（0〜1）を「12%」の形にする。分母が無い（None）ときは「—」。"""
     return "—" if x is None else f"{x * 100:.0f}%"
@@ -473,6 +494,7 @@ with st.sidebar:
     st.session_state.setdefault("side_now", st.session_state["side"])
     my_side = regret.SIDES[st.radio("自分の手番", list(regret.SIDES), horizontal=True, key="side",
                                     on_change=request_side, args=("side",))]
+    flip_button("flip_side")
     ms = thinking.clean(st.session_state["ms"])
     st.markdown(f"思考時間: **{thinking.label(ms)}**")
     st.button("思考時間", icon=":material/timer:", key="ms_open", on_click=edit_ms, use_container_width=True)
@@ -907,12 +929,11 @@ def drill_page():
     if ss.get("drill_i") is None or ss["drill_i"] >= len(probs):
         drill_go(0)
     i, p = ss["drill_i"], probs[ss["drill_i"]]
-    stats = drill.stats(ss.get("drill_log", []))
-    s = stats.get(p["id"], {})
-    tab_q, tab_rank = st.tabs(["問題", "順位"])
+    s = drill.stats(ss.get("drill_log", [])).get(p["id"], {})
+    tab_q, tab_list, tab_log = st.tabs(["問題", "一覧", "記録"])
     with tab_q:
         st.caption(f'{i + 1} / {len(probs)}問　{p["label"]}　{p["ply"]}手目' + ("　★印" if p["marked"] else "")
-                   + (f'　自己ベスト {s["best"]}秒' if s.get("best") is not None else ""))
+                   + (f'　前回 {s["last"]}秒' if s.get("last") is not None else ""))
         done = ss.get("drill_done")
         board, _ = entry.replay(ss.get("drill_moves", []), p["sfen"])
         turn = 0 if board.turn == cshogi.BLACK else 1
@@ -926,7 +947,8 @@ def drill_page():
         if ss.get("drill_moves"):
             before, _ = entry.replay([], p["sfen"])
             last = before.move_from_usi(ss["drill_moves"][0])
-        ev = board_input(svg=entry.board_svg(board, last, sel, goals), geom=entry.GEOM, top=hand(1), bottom=hand(0),
+        fl = flipped(p.get("side") or ("▲" if turn == 0 else "△"))
+        ev = board_input(svg=entry.board_svg(board, last, sel, goals, flip=fl), geom=entry.GEOM, **hands_args(hand, fl),
                          locked=bool(promo) or bool(done), key=f"drill_board_{p['id']}", default=None)
         if ev and ev.get("n") != ss.get("drill_seen") and not done:
             ss["drill_seen"] = ev["n"]
@@ -949,19 +971,36 @@ def drill_page():
                 + f'（勝率 -{p["drop"]:.0%}）')
         else:
             st.caption("自分の番です。一番良い手を指してください。")
-        b1, b2, b3 = st.columns(3)
+        b1, b2, b3, b4 = st.columns(4)
         b1.button("前", key="drill_prev", icon=":material/chevron_left:", on_click=drill_go, args=(max(0, i - 1),),
                   disabled=i == 0, use_container_width=True)
         b2.button("もう一度", key="drill_again", icon=":material/replay:", on_click=drill_go, args=(i,), use_container_width=True)
-        b3.button("次", key="drill_next", icon=":material/chevron_right:", type="primary" if done else "secondary",
+        flip_button("drill_flip", b3)
+        b4.button("次", key="drill_next", icon=":material/chevron_right:", type="primary" if done else "secondary",
                   on_click=drill_go, args=((i + 1) % len(probs),), use_container_width=True)
-    with tab_rank:
-        rank = drill.ranking(ss.get("drill_log", []), probs)
-        if not rank:
-            st.caption("正解すると、回答時間の速い順に並びます。")
+    with tab_list:
+        ids = tuple(q["id"] for q in probs)
+        if (ss.get("drill_pdf") or (None,))[0] != ids:
+            ss["drill_pdf"] = (ids, report.drill_pdf(probs, datetime.now(JST).strftime("%Y-%m-%d")))
+        st.download_button("PDF", ss["drill_pdf"][1], mime="application/pdf", file_name="tsugi_no_itte.pdf",
+                           on_click="ignore", key="drill_pdf_dl", icon=":material/download:",
+                           help="問題を印刷できます。答えは後ろのページです。")
+        for row in range(0, len(probs), 2):
+            cols = st.columns(2)
+            for col, (k, q) in zip(cols, list(enumerate(probs))[row:row + 2]):
+                with col:
+                    st.markdown(f'**第{k + 1}問**　{q["label"]}　{q["ply"]}手目' + ("　★" if q["marked"] else ""))
+                    st.image(sfen_svg(q["sfen"], flip=flipped(q.get("side"))), width=330)
+                    with st.expander("答え"):
+                        st.markdown(f'最善 **{q["best_jp"]}**　実戦 {q["played_jp"]}（勝率 -{q["drop"]:.0%}）')
+    with tab_log:
+        hist = drill.history(ss.get("drill_log", []), probs)
+        if not hist:
+            st.caption("答えると、正解かどうかと回答時間がここに残ります。")
         else:
-            st.dataframe([{"順位": r["rank"], "自己ベスト(秒)": r["best"], "正解/回答": f'{r["ok"]}/{r["tries"]}',
-                           "対局": r["label"], "手": f'{r["ply"]}手目'} for r in rank], hide_index=True, use_container_width=True)
+            st.dataframe([{"日時": h["at"].replace("T", " ")[:16], "対局": h["label"],
+                           "手": f'{h["ply"]}手目' if h["ply"] else "", "結果": "正解" if h["ok"] else "不正解",
+                           "秒": h["sec"]} for h in hist], hide_index=True, use_container_width=True)
 
 
 def home():
@@ -1077,7 +1116,7 @@ def trend_section():
             for col, e in zip(cols, d["examples"][row:row + 2]):
                 with col:
                     st.markdown(f"**{trend_rules.example_title(e)}**")
-                    st.image(sfen_svg(e["sfen"]), width=330)
+                    st.image(sfen_svg(e["sfen"], flip=flipped(e.get("side"))), width=330)
                     st.caption("　".join(f"{k}: {v}" for k, v in trend_rules.example_text(e)))
     ss = st.session_state
     if (ss.get("trend_doc") or (None,))[0] != d["digest"] + d["created"]:
@@ -1113,7 +1152,8 @@ def entry_board() -> bool:
                  "selected": side == turn and sel == key} for key, sym, n in entry.hand(board, side)]
     before, _ = entry.replay(played[:-1])
     last = before.move_from_usi(played[-1]) if played else None
-    ev = board_input(svg=entry.board_svg(board, last, sel, goals), geom=entry.GEOM, top=hand(1), bottom=hand(0),
+    fl = flipped()
+    ev = board_input(svg=entry.board_svg(board, last, sel, goals, flip=fl), geom=entry.GEOM, **hands_args(hand, fl),
                      locked=bool(promo), key="entry_board", default=None)
     if ev and ev.get("n") != ss.get("entry_seen"):  # 盤が押された（同じ知らせを2回処理しない）
         ss["entry_seen"] = ev["n"]
@@ -1434,7 +1474,7 @@ def board_view() -> int:
     st.session_state["ply_keep"] = ply
     if ply in marks:
         st.caption(f'★ この手には印を付けています（{mark_label(ply)}）')
-    st.image(board_svg(kifu, ply), width=460)
+    st.image(board_svg(kifu, ply, flip=flipped(my_side)), width=460)
     st.caption(f"{move_text(ply)} を指した局面" if ply else "開始の局面")
     return ply
 
@@ -1511,7 +1551,8 @@ def alt_editor(p):
     else:
         last = kifu.moves[p - 2] if p > 1 else None
     st.caption(f"{move_text(p)} の直前の局面です。迷った手から、{alts.MAX_ALT_PLIES}手まで指せます（{alts.MAX_ALTS}つまで）。")
-    ev = board_input(svg=entry.board_svg(board, last, sel, goals), geom=entry.GEOM, top=hand(1), bottom=hand(0),
+    fl = flipped(my_side)
+    ev = board_input(svg=entry.board_svg(board, last, sel, goals, flip=fl), geom=entry.GEOM, **hands_args(hand, fl),
                      locked=bool(promo) or full, key=f"alt_board_{p}", default=None)
     if ev and ev.get("n") != ss.get(f"alt_seen_{p}"):  # 盤が押された（同じ知らせを2回処理しない）
         ss[f"alt_seen_{p}"] = ev["n"]
@@ -1857,7 +1898,7 @@ def line_dialog():
     c2.button("◀ 前", key="line_prev", on_click=line_step, args=(-1, n), disabled=i == 0, use_container_width=True)
     c4.button("次 ▶", key="line_next", on_click=line_step, args=(1, n), disabled=i == n, use_container_width=True)
     c3.markdown(f"**{i}手目 / {n}手**　{steps[i]['move_jp'] or '（指す前の局面）'}")
-    st.image(position_svg(steps[i]["sfen"], steps[i]["move_usi"], steps[i]["before"]), width=460)
+    st.image(position_svg(steps[i]["sfen"], steps[i]["move_usi"], steps[i]["before"], flip=flipped(my_side)), width=460)
     st.markdown("　".join((f"**[{k}] {s['move_jp']}**" if k == i else f"[{k}] {s['move_jp']}")
                          for k, s in enumerate(steps) if k))
     st.caption("エンジンの読み（最大12手）")

@@ -387,11 +387,12 @@ def _safe(s: str) -> str:
 
 
 class BoardDiagram(Flowable):
-    """白黒の局面図。先手が手前。last（cshogi の手）の移動先のマスに薄い色を付ける。"""
+    """白黒の局面図。先手が手前（flip なら後手が手前）。last（cshogi の手）の移動先のマスに薄い色を付ける。"""
 
-    def __init__(self, board: cshogi.Board, last: int | None = None, cell: float = 6.3 * mm):
+    def __init__(self, board: cshogi.Board, last: int | None = None, cell: float = 6.3 * mm, flip: bool = False):
         super().__init__()
         self.pieces, self.hands, self.last, self.c = list(board.pieces), board.pieces_in_hand, last, cell
+        self.flip = flip
         self.width, self.height = cell * 9.8, cell * 11.5
 
     def wrap(self, *_):
@@ -404,12 +405,13 @@ class BoardDiagram(Flowable):
         return s or "なし"
 
     def draw(self):
-        c, cv = self.c, self.canv
+        c, cv, fl = self.c, self.canv, self.flip
         y0, top = c * 0.9, c * 9.9
+        pos = lambda f, r: (f, 8 - r) if fl else (8 - f, r)  # 図の（左からの列, 上からの行）
         if self.last is not None:
-            f, r = divmod(cshogi.move_to(self.last), 9)
+            col, r = pos(*divmod(cshogi.move_to(self.last), 9))
             cv.setFillGray(0.8)
-            cv.rect((8 - f) * c, top - (r + 1) * c, c, c, stroke=0, fill=1)
+            cv.rect(col * c, top - (r + 1) * c, c, c, stroke=0, fill=1)
         cv.setFillGray(0)
         cv.setLineWidth(0.4)
         for i in range(1, 9):
@@ -418,18 +420,19 @@ class BoardDiagram(Flowable):
         cv.setLineWidth(1.1)
         cv.rect(0, y0, 9 * c, 9 * c, stroke=1, fill=0)
         cv.setFont(FONT, c * 0.42)
+        files, ranks = ("９８７６５４３２１", "九八七六五四三二一") if fl else ("１２３４５６７８９", "一二三四五六七八九")
         for i in range(9):
-            cv.drawCentredString((8 - i) * c + c / 2, top + c * 0.18, "１２３４５６７８９"[i])
-            cv.drawCentredString(9 * c + c * 0.42, top - i * c - c * 0.65, "一二三四五六七八九"[i])
+            cv.drawCentredString((8 - i) * c + c / 2, top + c * 0.18, files[i])
+            cv.drawCentredString(9 * c + c * 0.42, top - i * c - c * 0.65, ranks[i])
         fs = c * 0.74
         cv.setFont(FONT, fs)
         for sq, p in enumerate(self.pieces):
             if not p:
                 continue
-            f, r = divmod(sq, 9)
+            col, r = pos(*divmod(sq, 9))
             cv.saveState()
-            cv.translate((8 - f) * c + c / 2, top - r * c - c / 2)
-            if p >= 16:  # 後手の駒は逆さに描く
+            cv.translate(col * c + c / 2, top - r * c - c / 2)
+            if (p >= 16) != fl:  # 向こう側の駒は逆さに描く
                 cv.rotate(180)
             if p % 16 >= 9:  # 成り駒は赤（白黒で印刷すると灰色になる）
                 cv.setFillColor(colors.HexColor(PROMOTED_FILL))
@@ -439,8 +442,9 @@ class BoardDiagram(Flowable):
             cv.drawCentredString(0, -fs * 0.36, glyph)
             cv.restoreState()
         cv.setFont(FONT, c * 0.5)
-        cv.drawString(0, top + c * 0.95, "☖後手の持駒　" + self._hand(self.hands[1]))
-        cv.drawString(0, c * 0.15, "☗先手の持駒　" + self._hand(self.hands[0]))
+        far, near = ((0, "☗先手"), (1, "☖後手")) if fl else ((1, "☖後手"), (0, "☗先手"))
+        cv.drawString(0, top + c * 0.95, far[1] + "の持駒　" + self._hand(self.hands[far[0]]))
+        cv.drawString(0, c * 0.15, near[1] + "の持駒　" + self._hand(self.hands[near[0]]))
 
 
 class WinrateChart(Flowable):
@@ -683,6 +687,62 @@ def trend_pdf(d: dict) -> bytes:
     def footer(cv, doc_):
         cv.setFont(FONT, 8)
         cv.drawCentredString(A4[0] / 2, 9 * mm, f"ふりかえり将棋　{TREND_TITLE}　{doc_.page}")
+
+    doc.build(s, onFirstPage=footer, onLaterPages=footer)
+    return buf.getvalue()
+
+
+# ---------------- 次の一手の問題集（shogi_analyzer.drill.problems の問題） ----------------
+
+DRILL_TITLE = "次の一手　問題集"
+DRILL_NOTE = ("保存した対局で、自分の手で勝率が大きく下がった局面です（印を付けた手を優先）。図はその手を指す直前の局面で、"
+              "自分が手前です。答えはエンジン（やねうら王 + 水匠5）の最善手で、後ろの「答え」のページにあります。")
+
+
+def drill_pdf(probs: list[dict], created: str = "") -> bytes:
+    """問題集のPDF（A4縦、1ページに4問）。答えは後ろのページにまとめる。"""
+    _fonts()
+    base = dict(fontName=FONT, wordWrap="CJK", textColor=colors.black)
+    body = ParagraphStyle("body", fontSize=10, leading=15, **base)
+    small = ParagraphStyle("small", fontSize=8, leading=11.5, **base)
+    h1 = ParagraphStyle("h1", fontSize=17, leading=23, **{**base, "fontName": FONT_B})
+    h2 = ParagraphStyle("h2", fontSize=13, leading=18, spaceBefore=10, spaceAfter=4, **{**base, "fontName": FONT_B})
+    h3 = ParagraphStyle("h3", fontSize=10.5, leading=14, spaceAfter=2, **{**base, "fontName": FONT_B})
+    P = lambda text, style=body: Paragraph(esc(_safe(text)), style)
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm,
+                            bottomMargin=16 * mm, title=DRILL_TITLE, author="ふりかえり将棋")
+    W = doc.width
+    cell = 4.6 * mm
+    s: list = [P(DRILL_TITLE, h1), P(f"{created}　{len(probs)}問"), P(DRILL_NOTE, small), Spacer(1, 4)]
+
+    def grid(items, make):
+        rows = []
+        for i in range(0, len(items), 2):
+            pair = [make(i + k, p) for k, p in enumerate(items[i:i + 2])]
+            rows.append(pair + [""] * (2 - len(pair)))
+        return Table(rows, colWidths=[W / 2] * 2, style=[("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                                       ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)])
+
+    def question(i, p):
+        return [P(f"第{i + 1}問　{p['label']}　{p['ply']}手目" + ("　★印" if p.get("marked") else ""), h3),
+                BoardDiagram(cshogi.Board(p["sfen"]), cell=cell, flip=p.get("side") == "△"),
+                P(f"{p.get('side', '')}の番です。次の一手は？", small)]
+
+    def answer(i, p):
+        return [P(f"第{i + 1}問", h3), P(f"最善 {p['best_jp']}"), P(f"実戦 {p['played_jp']}（勝率 -{p['drop']:.0%}）", small)]
+
+    for k in range(0, len(probs), 4):
+        if k:
+            s.append(PageBreak())
+        s.append(grid(probs[k:k + 4], lambda i, p, k=k: question(k + i, p)))
+    if probs:
+        s += [PageBreak(), P("答え", h2), P("エンジンによる参考値で、ほかに良い手が無いという意味ではありません。", small), Spacer(1, 4),
+              grid(probs, answer)]
+
+    def footer(cv, doc_):
+        cv.setFont(FONT, 8)
+        cv.drawCentredString(A4[0] / 2, 9 * mm, f"ふりかえり将棋　{DRILL_TITLE}　{doc_.page}")
 
     doc.build(s, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()

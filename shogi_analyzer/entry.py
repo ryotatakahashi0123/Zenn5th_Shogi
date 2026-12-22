@@ -63,13 +63,15 @@ GEOM = {"width": 230, "height": 192, "x": 20.5, "y": 10.5, "cell": 20}  # cshogi
 
 
 def board_svg(board: cshogi.Board, last: int | None = None, sel: str | None = None, goals=(),
-              background: str = "#f5deb3") -> str:
-    """入力用の盤の図（cshogi の SVG）。選んでいる駒のマスと、行き先のマスに色を付ける。last は直前の手。"""
+              background: str = "#f5deb3", flip: bool = False) -> str:
+    """入力用の盤の図（cshogi の SVG）。選んでいる駒のマスと、行き先のマスに色を付ける。last は直前の手。flip なら後手が手前。"""
     def rect(sq, fill):
-        x = GEOM["x"] + (9 - int(sq[0])) * GEOM["cell"]
-        y = GEOM["y"] + RANKS.index(sq[1]) * GEOM["cell"]
+        col, row = 9 - int(sq[0]), RANKS.index(sq[1])
+        if flip:
+            col, row = 8 - col, 8 - row
+        x, y = GEOM["x"] + col * GEOM["cell"], GEOM["y"] + row * GEOM["cell"]
         return f'<rect x="{x}" y="{y}" width="{GEOM["cell"]}" height="{GEOM["cell"]}" fill="{fill}"/>'
-    head, rest = to_svg(board, last).split(">", 1)
+    head, rest = to_svg(board, last, flip=flip).split(">", 1)
     defs, body = rest.split("</defs>", 1)  # 直前の手の色（cshogi が付ける）より上に重ねる
     marks = "".join(rect(sq, "#b9d98a") for sq in sorted(goals)) + (rect(sel, "#f08a5d") if sel and sel[1] != "*" else "")
     return f'{head}><rect width="100%" height="100%" fill="{background}"/>{defs}</defs>' + _after_last(body, marks)

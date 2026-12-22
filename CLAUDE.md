@@ -39,7 +39,9 @@
   意見が届くと `ideas.send` が `idea_received` をログに出し、Cloud Monitoring がメールを送る（設定は `deploy/notify.sh`。宛先は引数で渡し、リポジトリに書かない）
 - **再読み込みで戻る**（v2.3.0）: `shogi_coach/live.py`。Cookie のトークン（保存先 `auth/sessions/` にハッシュだけ）と、メモリに取っておく画面の中身（`live.KEYS`、
   URL の `s`）。画面をまたいで残す値を増やしたら `KEYS` に足す。web は1インスタンスの前提
-- **次の一手**（v2.7.0、発案者の指示 2026-12-22）: `shogi_analyzer/drill.py`（純粋関数）と `app.drill_page`。保存した対局の自分の手で勝率が `MIN_DROP` 以上下がった局面を、まずかった順（印を付けた手は `MARK_BONUS` だけ前）に問題にする。正解はエンジンの最善手と同じ手だけ。回答（正解・秒数）は `games/<利用者>/drill.json`。順位は回答時間の自己ベスト順（発案者の選択）
+- **次の一手**（v2.7.0、発案者の指示 2026-12-22）: `shogi_analyzer/drill.py`（純粋関数）と `app.drill_page`。保存した対局の自分の手で勝率が `MIN_DROP` 以上下がった局面を、まずかった順（印を付けた手は `MARK_BONUS` だけ前）に問題にする。正解はエンジンの最善手と同じ手だけ。回答（正解・秒数）は `games/<利用者>/drill.json`。v2.8.0 で順位（タイムアタック）をやめ、時間は記録するだけ（発案者の指示 2026-12-22）。問題の一覧と PDF（`report.drill_pdf`）
+- **盤の向き**（v2.8.0、発案者の指示 2026-12-22）: 自分が後手なら後手を手前に描く（`service.flip_svg`、`entry.board_svg(flip=)`、`report.BoardDiagram(flip=)`、`board_input` の `flip`）。「反転」ボタン（`app.flip_button`、`flip_swap`）で上下を入れ替える。新しく盤を出すときは `app.flipped(手番)` を渡す
+- **更新のお知らせ・CHANGELOG に、声で聞くを外したことは書かない**（発案者の指示 2026-12-22）
 - **声で聞くは外している**（2026-12-22、発案者の指示。端末の声の権利を確かめるまで。`assets/talk/index.html` の `VOICE`）
 - **音声**: 音声ファイルは同梱しない（`tests/test_audio.py`）。足すときは `THIRD_PARTY_LICENSES.md` の「音声」に入手元とライセンスを書く
 - **色の役割**（発案者の指示 2026-12-21。GitHub のデザインに寄せる話は白紙）: オレンジ・赤 = ソフト（エンジンと決まった規則）、青 = AI（Gemini）が書いた部分だけ、
