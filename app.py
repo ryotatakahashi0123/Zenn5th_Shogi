@@ -1,7 +1,7 @@
 """ふりかえり将棋（Streamlit）。
 
 ログイン（利用者名とパスワード）→
-0. 初期画面（これまでの記録）の「棋譜を入力する」→ 棋譜入力モード: ファイルを読み込むか、テキストを貼り付けるか、盤面で1手ずつ指して入力する。保存は本人が同意したときだけ。ふりかえりの途中でも行き来できる
+0. 初期画面（これまでの記録）の「棋譜を入力」→ 棋譜入力モード: ファイルを読み込むか、テキストを貼り付けるか、盤面で1手ずつ指して入力する。保存は本人が同意したときだけ。ふりかえりの途中でも行き来できる
    棋譜を読み込んだ時点で、エンジンの解析を裏で始める（結果は印の入力が終わるまで見せない）。
    解析と印の入力が終わると、AIエージェントのふりかえりも自動で始める。印を付けずに、すぐ解析結果を見ることもできる
 1. 棋譜を読み込む → 自分の手番を確かめ、局面図を見ながら手に印を付ける（解析結果はまだ見せない）。
@@ -132,7 +132,7 @@ def login_page():
     with st.form("login"):
         name = st.text_input("利用者名")
         password = st.text_input("パスワード", type="password")
-        go = st.form_submit_button("ログイン", type="primary", use_container_width=True)
+        go = st.form_submit_button("ログイン", icon=":material/login:", type="primary", use_container_width=True)
     if go:
         try:
             ok = auth.login(name, password)
@@ -146,8 +146,8 @@ def login_page():
                 st.rerun()
             st.error("利用者名かパスワードが違います")
     c1, c2 = st.columns(2)
-    c1.button("はじめての方（登録）", on_click=lambda: st.session_state.update(auth_page="signup"), use_container_width=True)
-    c2.button("パスワードを忘れた", on_click=lambda: st.session_state.update(auth_page="reset"), use_container_width=True)
+    c1.button("新規登録", icon=":material/person_add:", on_click=lambda: st.session_state.update(auth_page="signup"), use_container_width=True)
+    c2.button("パスワード再設定", icon=":material/key:", on_click=lambda: st.session_state.update(auth_page="reset"), use_container_width=True)
 
 
 def birth_input(label="生年月日"):
@@ -156,14 +156,14 @@ def birth_input(label="生年月日"):
 
 def signup_page():
     st.markdown("#### 新しい利用者の登録")
-    st.button("◀ ログインに戻る", on_click=lambda: st.session_state.update(auth_page="login"))
+    st.button("戻る", icon=":material/arrow_back:", on_click=lambda: st.session_state.update(auth_page="login"))
     with st.form("signup"):
         name = st.text_input("利用者名", help="半角の英小文字・数字・_ の2〜20文字")
         password = st.text_input("パスワード", type="password", help=f"{auth.MIN_SIGNUP_PASSWORD}文字以上")
         confirm = st.text_input("パスワード（確認）", type="password")
         birth = birth_input("生年月日（パスワードを忘れたときの確認に使います）")
         code = st.text_input("登録の合言葉", type="password") if auth.SIGNUP_CODE else ""
-        go = st.form_submit_button("登録する", type="primary", use_container_width=True)
+        go = st.form_submit_button("登録", icon=":material/how_to_reg:", type="primary", use_container_width=True)
     st.caption("パスワードと生年月日は、読めない形で保存します。忘れたときは、生年月日で初期化できます。")
     if go:
         try:
@@ -178,13 +178,13 @@ def signup_page():
 
 def reset_page():
     st.markdown("#### パスワードの初期化")
-    st.button("◀ ログインに戻る", on_click=lambda: st.session_state.update(auth_page="login"))
+    st.button("戻る", icon=":material/arrow_back:", on_click=lambda: st.session_state.update(auth_page="login"))
     with st.form("reset"):
         name = st.text_input("利用者名")
         birth = birth_input()
         password = st.text_input("新しいパスワード", type="password", help=f"{auth.MIN_SIGNUP_PASSWORD}文字以上")
         confirm = st.text_input("新しいパスワード（確認）", type="password")
-        go = st.form_submit_button("パスワードを初期化する", type="primary", use_container_width=True)
+        go = st.form_submit_button("初期化", icon=":material/lock_reset:", type="primary", use_container_width=True)
     st.caption("登録した生年月日と合えば、新しいパスワードに変わります。生年月日が未登録だと使えません。")
     if go:
         try:
@@ -292,8 +292,8 @@ def confirm_side():
     st.write(f"以前に{new}として付けた印（{len(kept.get('marks', {}))}件）があるので、それを表示します。" if kept.get("marks")
              else f"{new}として、印を最初から付けます。")
     b1, b2 = st.columns(2)
-    b1.button(f"{new}に変える", type="primary", on_click=switch_side, args=(new,), use_container_width=True)
-    b2.button(f"やめる（{old}のまま）", on_click=lambda: ss.update(side_change=None), use_container_width=True)
+    b1.button(f"{new}にする", type="primary", on_click=switch_side, args=(new,), use_container_width=True)
+    b2.button("やめる", on_click=lambda: ss.update(side_change=None), use_container_width=True)
 
 
 def open_ideas():
@@ -360,7 +360,7 @@ def pick_ms(prefix, now) -> int:
 
 
 def edit_ms():
-    """サイドバーの「思考時間を編集する」。小窓は同時に1つしか開けないので、ほかの小窓は閉じておく。"""
+    """サイドバーの「思考時間」。小窓は同時に1つしか開けないので、ほかの小窓は閉じておく。"""
     st.session_state.update(ms_edit=True, ms_change=None, line_pop=None, delete=None, redo=None, confirm=None)
 
 
@@ -392,7 +392,7 @@ def ms_dialog():
     else:
         st.caption("次に入れる棋譜から使います。")
     b1, b2 = st.columns(2)
-    b1.button("変更する", type="primary", key="ms_ok", on_click=apply_ms, args=(new,), use_container_width=True)
+    b1.button("変更", type="primary", key="ms_ok", on_click=apply_ms, args=(new,), use_container_width=True)
     b2.button("やめる", key="ms_no", on_click=close, use_container_width=True)
 
 
@@ -402,7 +402,7 @@ def password_section():
         has = auth.has_birth(user)
     except Exception:
         return
-    with st.expander("パスワードを変える"):
+    with st.expander("パスワード変更"):
         by = st.radio("確かめる方法", ["生年月日", "いまのパスワード"], horizontal=True, key="pw_by") if has else "いまのパスワード"
         with st.form("change_pw", clear_on_submit=True):
             birth = birth_input() if by == "生年月日" else None
@@ -433,13 +433,13 @@ def birth_section():
         return
     if st.session_state.pop("birth_done", False):
         st.success("生年月日を登録しました。")
-    with st.expander("生年月日（登録済み・変更する）" if has else "生年月日を登録する", expanded=False):
+    with st.expander("生年月日（登録済み）" if has else "生年月日", expanded=False):
         if not has:
             st.caption("登録すると、パスワードを忘れたときにログイン画面から初期化できます。")
         with st.form("birth"):
             birth = birth_input()
             password = st.text_input("いまのパスワード", type="password")
-            go = st.form_submit_button("登録する" if not has else "変更する")
+            go = st.form_submit_button("登録" if not has else "変更")
         st.caption("保存するのは照合用のハッシュだけです（生年月日そのものは保存しません）。")
         if go:
             try:
@@ -456,14 +456,14 @@ def birth_section():
 with st.sidebar:
     st.markdown(f"ログイン中: **{user}**")
     # どの画面からでも最初の画面に戻れる（付けた印・解析結果・裏の処理はそのまま残る）
-    st.button("最初の画面に戻る", on_click=lambda: st.session_state.update(mode="home"), use_container_width=True,
+    st.button("ホーム", icon=":material/home:", on_click=lambda: st.session_state.update(mode="home"), use_container_width=True,
               disabled=st.session_state.get("mode", "home") == "home")
-    st.button("アイデア・感想を送る", key="idea_side", on_click=lambda: open_ideas(), use_container_width=True,
+    st.button("感想を送る", key="idea_side", icon=":material/lightbulb:", on_click=lambda: open_ideas(), use_container_width=True,
               disabled=st.session_state.get("mode") == "idea")
     if admin_user():
-        st.button("管理画面", key="admin_side", icon=":material/admin_panel_settings:", use_container_width=True,
+        st.button("管理", key="admin_side", icon=":material/admin_panel_settings:", use_container_width=True,
                   on_click=lambda: st.session_state.update(mode="admin"), disabled=st.session_state.get("mode") == "admin")
-    st.button("ログアウト", on_click=logout, use_container_width=True)
+    st.button("ログアウト", icon=":material/logout:", on_click=logout, use_container_width=True)
     password_section()
     birth_section()
     st.markdown("---")
@@ -475,7 +475,7 @@ with st.sidebar:
                                     on_change=request_side, args=("side",))]
     ms = thinking.clean(st.session_state["ms"])
     st.markdown(f"思考時間: **{thinking.label(ms)}**")
-    st.button("思考時間を編集する", key="ms_open", on_click=edit_ms, use_container_width=True)
+    st.button("思考時間", icon=":material/timer:", key="ms_open", on_click=edit_ms, use_container_width=True)
     st.markdown("---")
     with st.expander("使用ソフトウェア"):
         st.markdown(credits.sidebar_markdown())
@@ -702,7 +702,7 @@ def start_study(name, label, data, consent):
 
 
 def resume_button(src):
-    st.button(f"◀ ふりかえりに戻る（{src['label']}）", on_click=set_mode, args=("study",), use_container_width=True)
+    st.button("ふりかえりへ", icon=":material/arrow_forward:", help=src['label'], on_click=set_mode, args=("study",), use_container_width=True)
 
 
 @st.dialog("対局の削除", dismissible=False)
@@ -711,7 +711,7 @@ def confirm_delete():
     st.write(f'{h.get("created", "")}　{h.get("label", "")}　{h.get("plies", "?")}手')
     st.write("この対局の棋譜・解析結果・印・AIエージェントとのやり取りを、保存先から削除します。元に戻せません。削除しますか？")
     b1, b2 = st.columns(2)
-    if b1.button("削除する", key="danger_delete", use_container_width=True):
+    if b1.button("削除", icon=":material/delete:", key="danger_delete", use_container_width=True):
         try:
             storage.delete_game(user, h["game_id"])
             src = st.session_state["src"]
@@ -734,8 +734,8 @@ def confirm_delete():
 def idea_page():
     """アイデア・感想を送る画面（アンケート。設問は ideas.QUESTIONS）。保存は shogi_coach/ideas.py。付けた印や解析結果には触らない。"""
     ss = st.session_state
-    st.markdown("#### アイデア・感想を送る")
-    st.button("◀ 元の画面に戻る", on_click=lambda: ss.update(mode=ss.get("idea_back") or "home"))
+    st.markdown("#### 感想を送る")
+    st.button("戻る", icon=":material/arrow_back:", on_click=lambda: ss.update(mode=ss.get("idea_back") or "home"))
     if ss.get("idea_sent"):
         mascot_says("match", "ありがとうございます。受け取りました。")
     else:
@@ -757,7 +757,7 @@ def idea_page():
             else:
                 raw[key] = st.text_area(label, max_chars=ideas.MAX_TEXT, height=100, key=k)
         with_name = st.checkbox("利用者名も一緒に送る（入れなければ、名前なしで届きます）", key=f"idea_name_{n}")
-        go = st.form_submit_button("送る", type="primary")
+        go = st.form_submit_button("送る", icon=":material/send:", type="primary")
     st.caption("開発者だけが読みます。返信はできません。ほかの人の名前などは書かないでください。")
     if go:
         try:
@@ -785,7 +785,7 @@ def admin_page():
         st.error(f"読み込めませんでした: {e}")
         return
     state = lambda r: r.get("status") or ideas.STATUS[0]
-    st.button("新しく届いたものを読み込む", key="admin_reload", icon=":material/refresh:")
+    st.button("更新", key="admin_reload", icon=":material/refresh:")
     m = st.columns(4)
     for col, name in zip(m, ideas.STATUS):
         col.metric(f"意見（{name}）", f"{sum(state(r) == name for r in rows)}件")
@@ -797,7 +797,7 @@ def admin_page():
         kind = c2.selectbox("種類", ["すべて", ideas.SURVEY] + ideas.KINDS, key="admin_kind")
         shown = [r for r in rows if want in ("すべて", state(r)) and kind in ("すべて", r.get("kind"))]
         if rows:
-            st.download_button("すべての意見をダウンロード（CSV）", ideas.to_csv(rows), key="admin_csv", mime="text/csv", on_click="ignore",
+            st.download_button("CSV", ideas.to_csv(rows), key="admin_csv", mime="text/csv", on_click="ignore",
                                file_name=f"ideas_{datetime.now(JST):%Y%m%d}.csv", icon=":material/table_view:")
         if not shown:
             st.info("意見はありません。" if not rows else "この条件に合う意見はありません。")
@@ -811,7 +811,7 @@ def admin_page():
                     a, b = st.columns([1, 2])
                     new = a.selectbox("状態", ideas.STATUS, index=ideas.STATUS.index(state(r)) if state(r) in ideas.STATUS else 0, key=f"st_{p}")
                     memo = b.text_input("管理用のメモ（利用者には見えません）", value=r.get("memo", ""), max_chars=ideas.MAX_MEMO, key=f"memo_{p}")
-                    save = st.form_submit_button("状態とメモを保存する")
+                    save = st.form_submit_button("保存", icon=":material/save:")
                 try:
                     if save:
                         ideas.update(p, new, memo)
@@ -852,7 +852,7 @@ def paged(items, key) -> list:
 def home():
     """初期画面。棋譜入力モードへの入口。"""
     st.html(style.steps_html(0))
-    st.button("棋譜を入力する", key="big_start", icon=":material/add_circle:", type="primary", on_click=set_mode, args=("input",),
+    st.button("棋譜を入力", key="big_start", icon=":material/add_circle:", type="primary", on_click=set_mode, args=("input",),
               use_container_width=True)
     if st.session_state["src"]:
         resume_button(st.session_state["src"])
@@ -860,15 +860,15 @@ def home():
     with st.expander("はじめての方へ（使い方の会話）", expanded=first):
         talk(cast.welcome(), "talk_welcome")
     c1, c2 = st.columns(2)
-    c1.button("アイデア・感想を送る", key="idea_home", icon=":material/lightbulb:", on_click=open_ideas, use_container_width=True)
-    with c2.popover(f"更新のお知らせ（v{version.VERSION}）", use_container_width=True):
+    c1.button("感想を送る", key="idea_home", icon=":material/lightbulb:", on_click=open_ideas, use_container_width=True)
+    with c2.popover(f"お知らせ v{version.VERSION}", use_container_width=True):
         st.markdown("\n".join(f"- {n}" for n in version.NEWS))
     games = sorted(history(), key=lambda h: h["game_id"], reverse=True)
     st.markdown(f"#### 保存した対局（{len(games)}局）")
     if st.session_state.get("open_error"):
         st.error(st.session_state["open_error"])
     if not games:
-        st.caption("まだありません。棋譜入力で「保存に同意する」にチェックを入れて解析すると、ここから解析結果をいつでも開き直せます。")
+        st.caption("まだありません。「棋譜を保存」にチェックして解析すると、ここに残ります。")
     for h in paged(games, "home_page"):
         c = h.get("counts", {})
         row = st.columns([4, 1, 1], vertical_alignment="center")
@@ -939,7 +939,7 @@ def trend_section():
     if not d:
         if not busy:
             st.caption("まだありません。印の入力を終えた対局を保存すると、自動で作ります。")
-            st.button("いま作る", on_click=trend_job.refresh_async, args=(user, AI_READY, True), key="trend_make")
+            st.button("作る", icon=":material/auto_awesome:", on_click=trend_job.refresh_async, args=(user, AI_READY, True), key="trend_make")
         return
     st.caption(f'{d["created"]}　保存した対局 {d["games"]}局から作成')
     t1, t2 = st.columns(2)
@@ -966,11 +966,11 @@ def trend_section():
     if (ss.get("trend_doc") or (None,))[0] != d["digest"] + d["created"]:
         ss["trend_doc"] = (d["digest"] + d["created"], report.trend_pdf(d), report.trend_html(d))
     c1, c2, c3 = st.columns(3)
-    c1.download_button("PDFをダウンロード", ss["trend_doc"][1], mime="application/pdf", file_name="keikou_matome.pdf",
+    c1.download_button("PDF", ss["trend_doc"][1], mime="application/pdf", file_name="keikou_matome.pdf",
                        on_click="ignore", use_container_width=True, key="trend_pdf", icon=":material/download:")
     with c2:
         st.html(report.print_link(ss["trend_doc"][2]), unsafe_allow_javascript=True)
-    c3.button("いま作り直す", on_click=trend_job.refresh_async, args=(user, AI_READY, True), key="trend_redo",
+    c3.button("作り直す", on_click=trend_job.refresh_async, args=(user, AI_READY, True), key="trend_redo",
               disabled=busy, use_container_width=True,
               help="AIの所感も書き直します（Gemini を1回呼びます）。集計が変わっていなければ、ふだんは作り直しません。")
 
@@ -1008,9 +1008,9 @@ def entry_board() -> bool:
         p2.button("成らない", on_click=entry_set, args=(played + [promo[0]],), use_container_width=True)
         p3.button("選び直す", on_click=entry_set, args=(played,), use_container_width=True)
     c1, c2, c3 = st.columns(3)
-    c1.button("1手戻す", on_click=entry_set, args=(played[:-1],), disabled=not played, use_container_width=True)
-    c2.button("最初からにする", on_click=entry_set, args=([],), disabled=not played, use_container_width=True)
-    resign = c3.button("投了して始める", disabled=not played or bool(promo),
+    c1.button("1手戻す", icon=":material/undo:", on_click=entry_set, args=(played[:-1],), disabled=not played, use_container_width=True)
+    c2.button("最初から", icon=":material/first_page:", on_click=entry_set, args=([],), disabled=not played, use_container_width=True)
+    resign = c3.button("投了", icon=":material/flag:", disabled=not played or bool(promo),
                        use_container_width=True, help="ここまでの手順を棋譜にして、ふりかえりを始めます。")
     if not entry.legal(board):
         st.info("指せる手がありません（詰み）。「投了」を押すと、ここまでの手順でふりかえりを始めます。")
@@ -1056,18 +1056,18 @@ def confirm_save():
     if later:
         st.write("あとで続きから印を付けるには、棋譜の保存が必要です。保存して、いったん閉じますか？")
         b1, b2 = st.columns(2)
-        if b1.button("保存して閉じる", type="primary", use_container_width=True):
+        if b1.button("保存", icon=":material/save:", type="primary", use_container_width=True):
             go(True)
         if b2.button("やめる", use_container_width=True):
             st.session_state["confirm"] = None
             st.rerun()
     else:
         st.write("保存にチェックが入っていないので、この棋譜と解析結果は保存されません（あとから開き直せません）。いいですか？")
-        if st.button("はい（今回は保存しない）", use_container_width=True):
+        if st.button("保存しない", use_container_width=True):
             go(False)
-        if st.button("いいえ、棋譜を保存する", type="primary", use_container_width=True):
+        if st.button("保存する", icon=":material/save:", type="primary", use_container_width=True):
             go(True)
-        if st.button("保存しない（この棋譜は本当にサーバー上に残りません）", use_container_width=True,
+        if st.button("今後も保存しない", use_container_width=True,
                      help="ログアウトするまで、この確認を出さずに保存しないで進めます。"):
             st.session_state["no_save_ok"] = True
             go(False)
@@ -1075,7 +1075,7 @@ def confirm_save():
 
 
 def keep_always():
-    """「次回からも確認せずに保存する」を、利用者の設定として覚える。"""
+    """「次回も保存する」を、利用者の設定として覚える。"""
     prefs = st.session_state.setdefault("prefs", {})
     prefs["always_save"] = bool(st.session_state["always_box"])
     try:
@@ -1088,7 +1088,7 @@ def kifu_zone():
     src = st.session_state["src"]
     st.html(style.steps_html(1))
     c1, c2 = st.columns(2)
-    c1.button("◀ 最初の画面に戻る", key="home_input", on_click=set_mode, args=("home",), use_container_width=True)
+    c1.button("ホーム", icon=":material/home:", key="home_input", on_click=set_mode, args=("home",), use_container_width=True)
     if src:
         with c2:
             resume_button(src)
@@ -1119,25 +1119,25 @@ def kifu_zone():
                            key="side_input", format_func=lambda k: f'{"☗" if k == "先手" else "☖"}{k}',
                            on_change=request_side, args=("side_input",),
                            help="自分の手か相手の手かで、付けられる印のラベルが変わります。印を付ける画面でも直せます。")
-        # 思考時間も、解析を始める前に聞く（発案者の指示 2026-12-21）。あとから変えるのは、サイドバーの「思考時間を編集する」
+        # 思考時間も、解析を始める前に聞く（発案者の指示 2026-12-21）。あとから変えるのは、サイドバーの「思考時間」
         ms_in = pick_ms("start", ms)
         pick_talk("start")  # ふりかえりの相手も最初に選ぶ（発案者の指示 2026-12-21）。結果の画面でも変えられる
         prefs = st.session_state.setdefault("prefs", load_prefs())
-        consent = st.checkbox("この棋譜を保存し、これまでの記録に加えることに同意する",
+        consent = st.checkbox("棋譜を保存して、記録に加える",
                               value=bool(prefs.get("always_save") or (src and src["consent"])))
-        st.checkbox("次回からも確認せずに保存する（このチェックを入れたままにする）", value=bool(prefs.get("always_save")),
+        st.checkbox("次回も保存する", value=bool(prefs.get("always_save")),
                     key="always_box", on_change=keep_always,
                     help="入れておくと、次にログインしたときも、上の同意のチェックが最初から入ります。外せば元に戻ります。")
         with st.expander("保存するものと、消えるまでの期間"):
             st.caption("棋譜（対局者名を含む）・印・コメント・結果・AIとのやり取りを保存します。"
                    + ("30日で自動的に消えます。" if storage.BUCKET else f"保存先は {storage.where()} で、自動では消えません。")
                    + "保存しなくても、全部の機能を使えます。")
-    start = st.button("この棋譜でふりかえりを始める", key="big_begin", type="primary", use_container_width=True,
+    start = st.button("始める", icon=":material/play_arrow:", key="big_begin", type="primary", use_container_width=True,
                       help="まず自分の感覚で手に印を付けます。解析は裏で先に進めておきます。")
     b1, b2 = st.columns(2)
-    quick = b1.button("印を付けずに結果を見る", use_container_width=True,
+    quick = b1.button("すぐ結果を見る", icon=":material/bolt:", use_container_width=True,
                       help="棋譜だけで解析します。解析とAIエージェントのふりかえりが自動で進みます。")
-    later = b2.button("保存して、あとで印を付ける", use_container_width=True,
+    later = b2.button("あとで", icon=":material/schedule:", use_container_width=True,
                       help="棋譜を保存して最初の画面に戻ります。解析は裏で進み、結果も保存されます。"
                            "あとで「保存した対局」の「続ける」から、手に印を付けられます。")
     with st.container():
@@ -1189,8 +1189,8 @@ base_name = os.path.splitext(src["name"])[0]
 st.html(style.steps_html(3 if st.session_state["revealed"] else 2))
 st.subheader(f"☗{kifu.names[0] or '先手'}　vs　☖{kifu.names[1] or '後手'}（{len(kifu.moves)}手）")
 h1, h2, h3 = st.columns(3)
-h1.button("◀ 最初の画面に戻る", key="home_top", on_click=set_mode, args=("home",), use_container_width=True)
-h2.button("◀ 棋譜の入力に戻る", on_click=set_mode, args=("input",), use_container_width=True)
+h1.button("ホーム", icon=":material/home:", key="home_top", on_click=set_mode, args=("home",), use_container_width=True)
+h2.button("棋譜入力", icon=":material/edit_note:", on_click=set_mode, args=("input",), use_container_width=True)
 with h3:
     kifu_download(src["data"], src["name"], "棋譜をダウンロード", "study")
 if src["save_error"]:
@@ -1251,9 +1251,9 @@ def confirm_redo():
         src.update(redone=True, summary=None)
         ss.update(revealed=False, drafts={}, chat=[], actions=[], job=None, coach=None, note=None, pipe=None, redo=None)
         st.rerun()
-    if st.button("いまの印を残して、付け直す", type="primary", use_container_width=True):
+    if st.button("印を残す", type="primary", use_container_width=True):
         redo(True)
-    if st.button("印をすべて消して、最初から付ける", key="danger_redo", use_container_width=True):
+    if st.button("印を消す", key="danger_redo", use_container_width=True):
         redo(False)
     if st.button("やめる", use_container_width=True):
         st.session_state["redo"] = None
@@ -1408,11 +1408,11 @@ def alt_editor(p):
         q3.button("選び直す", key="alt_resel", on_click=alt_set, kwargs={"sel": None, "promo": None}, use_container_width=True)
     st.caption("入力中の読み: " + (" ".join(jp) if jp else "（まだありません）"))
     a1, a2, a3 = st.columns(3)
-    a1.button("この読みを加える", key="alt_add", on_click=add_alt, args=(p,), type="primary", use_container_width=True,
+    a1.button("加える", icon=":material/add:", key="alt_add", on_click=add_alt, args=(p,), type="primary", use_container_width=True,
               disabled=not ed["moves"] or len(lines) >= alts.MAX_ALTS)
-    a2.button("1手戻す", key="alt_back", on_click=alt_set, kwargs={"moves": ed["moves"][:-1], "sel": None, "promo": None},
+    a2.button("1手戻す", icon=":material/undo:", key="alt_back", on_click=alt_set, kwargs={"moves": ed["moves"][:-1], "sel": None, "promo": None},
               disabled=not ed["moves"], use_container_width=True)
-    a3.button("入力中の読みを消す", key="alt_clear", on_click=alt_set, kwargs={"moves": [], "sel": None, "promo": None},
+    a3.button("消す", icon=":material/backspace:", key="alt_clear", on_click=alt_set, kwargs={"moves": [], "sel": None, "promo": None},
               disabled=not ed["moves"], use_container_width=True)
     if ed.get("error"):
         st.error(ed["error"])
@@ -1502,7 +1502,7 @@ if not st.session_state["revealed"]:
             kind = None if kind == NO_MARK else kind
             if kind is None:
                 st.caption("気になった手だけ、ラベルを選んでください。")
-            if st.button("印を更新する" if ply in marks else "この印を付ける", key="mark_go", type="primary", disabled=kind is None,
+            if st.button("更新" if ply in marks else "印を付ける", key="mark_go", type="primary", disabled=kind is None,
                          use_container_width=True):
                 try:
                     same = [p for p, m in marks.items() if p != ply and mine(p) == mine(ply) and mark_kind(p, m) == kind]
@@ -1516,7 +1516,7 @@ if not st.session_state["revealed"]:
                 except ValueError as e:
                     st.error(str(e))
             if ply in marks:
-                st.button("この手の印を取り消す", key="danger_unmark", on_click=unmark, args=(ply,), use_container_width=True)
+                st.button("取り消す", icon=":material/bookmark_remove:", key="danger_unmark", on_click=unmark, args=(ply,), use_container_width=True)
 
         st.markdown(f"**付けた印（{len(marks)}件）**")
         if marks:
@@ -1524,13 +1524,13 @@ if not st.session_state["revealed"]:
         st.divider()
         if pending():
             st.warning("まだ印になっていない手: " + "、".join(f"{p}手目" for p in pending()))
-        # いちばん目立つボタンは1つにする。入力途中の手があるあいだは「この印を付ける」のほうを目立たせる
-        if st.button("入力を完了して解析結果を見る" if ms else "入力を完了して記録する", key="big_reveal",
+        # いちばん目立つボタンは1つにする。入力途中の手があるあいだは「印を付ける」のほうを目立たせる
+        if st.button("完了" if ms else "記録", key="big_reveal",
                      type="secondary" if pending() else "primary", use_container_width=True):
             # 裏の処理がこの対局のふりかえりを持っていなければ（保存した対局の続きなど）、画面側で自動で始める
             st.session_state.update(revealed=True, auto_review=not (pipe and pipe["key"] == key))
             st.rerun()
-        if st.button("保存して、あとで続ける", use_container_width=True,
+        if st.button("あとで続ける", icon=":material/schedule:", use_container_width=True,
                      help="ここまでの印と棋譜を保存して、最初の画面に戻ります。解析は裏で進み、結果も保存されます。"
                           "入力途中で、まだ印になっていない内容は保存されません。"):
             if src["consent"]:
@@ -1618,7 +1618,7 @@ def extend_lines():
 
 
 extend_lines()
-st.button("ふりかえりをやり直す（印を付け直す）", on_click=lambda: st.session_state.update(redo=True),
+st.button("やり直す", icon=":material/replay:", on_click=lambda: st.session_state.update(redo=True),
           help="印の入力からやり直します。エンジンの解析結果は残ります。")
 if st.session_state.get("redo"):
     confirm_redo()
@@ -1637,7 +1637,7 @@ if src.get("old_engine"):
     with st.container(border=True):
         st.markdown("**この対局は、以前の版で解析しました。**　以前の版は、設定より短い時間（1手 約0.1秒）しか読んでいませんでした。"
                     "やり直すと、判定が変わることがあります。")
-        st.button("新しい解析でやり直す（印は残ります）", key="reanalyze", on_click=reanalyze, type="primary",
+        st.button("再解析", key="reanalyze", on_click=reanalyze, type="primary",
                   help="AIエージェントの講評と、質問・回答は消えて、講評は新しく作り直します。")
 
 if not rows:  # 思考時間 0。エンジンで解析せず、印とコメントだけを記録する
@@ -1713,7 +1713,7 @@ def line_step(d, n):
     st.session_state["line_step"] = min(max(st.session_state.get("line_step", 0) + d, 0), n)
 
 
-@st.dialog("読み筋を盤で見る", width="large", on_dismiss=close_lines)
+@st.dialog("読み筋", icon=":material/visibility:", width="large", on_dismiss=close_lines)
 def line_dialog():
     """最善手・実戦の手からの読み筋を、1手ずつ盤で見る（エンジンは呼ばない。伸ばした読み筋があればそれを使う）。"""
     ss = st.session_state
@@ -1818,7 +1818,7 @@ with bottom:
                 out += [f"- 迷った読み{i + 1}: " + alts.describe(a) for i, a in enumerate(m.get("alts", []))]
                 st.markdown("\n".join(out) if out else "- 読み筋はありません。")
                 if lines["best"] or lines["actual"]:
-                    st.button("読み筋を盤で見る", key=f'lp_{sec["key"]}_{m["ply"]}', on_click=open_lines, args=(m["ply"],),
+                    st.button("読み筋", icon=":material/visibility:", key=f'lp_{sec["key"]}_{m["ply"]}', on_click=open_lines, args=(m["ply"],),
                               help="最善手・実戦の手からの読み筋を、ポップアップで1手ずつ盤で確かめます。")
             if shown_items:
                 st.caption("行を押すと、上の局面図に出ます。")
@@ -1899,7 +1899,7 @@ with bottom:
                 if ext_missing():
                     st.caption("読み筋の続きを、エンジンで読んでいます…")
                 if lines["best"] or lines["actual"]:
-                    if st.button("読み筋を盤で見る", key="lp_main",
+                    if st.button("読み筋", icon=":material/visibility:", key="lp_main",
                                  help="最善手・実戦の手からの読み筋を、ポップアップで1手ずつ盤で確かめます。"):
                         open_lines(r["ply"])
                         st.rerun()
@@ -1933,10 +1933,10 @@ with takeout:
                            created=datetime.now(JST).strftime("%Y-%m-%d 作成"))
         st.session_state["note"] = (note_key, report.to_pdf(d, kifu), report.to_html(d, kifu))
     n1, n2 = st.columns(2)
-    n1.download_button("ノートをダウンロード（PDF）", st.session_state["note"][1], mime="application/pdf", key="big_pdf",
+    n1.download_button("ノート（PDF）", st.session_state["note"][1], mime="application/pdf", key="big_pdf",
                        file_name=f"{base_name}_furikaeri.pdf", on_click="ignore", type="primary", icon=":material/download:",
                        use_container_width=True)
-    n2.download_button("解析結果をダウンロード（CSV）", buf.getvalue().encode("utf-8-sig"), key="big_csv", icon=":material/table_view:",
+    n2.download_button("CSV", buf.getvalue().encode("utf-8-sig"), key="big_csv", icon=":material/table_view:",
                        file_name=f"{base_name}_analysis.csv", mime="text/csv", on_click="ignore", use_container_width=True)
     st.html(report.print_link(st.session_state["note"][2], "ノートを印刷する（新しいタブで開く）"), unsafe_allow_javascript=True)
     with st.expander("ノートに入るもの"):
@@ -1981,7 +1981,7 @@ with right:
         ask(REVIEW, "AIエージェントが局面を選んで調べています…")  # 保存した対局の続きで印を付け終えたとき
         st.rerun()
     if not st.session_state["chat"] and not job and not auto_pending:  # 自動のふりかえりが無いとき（保存した対局を開いた、など）
-        if st.button("AIエージェントにふりかえってもらう", use_container_width=True):
+        if st.button("AIエージェント", icon=":material/smart_toy:", help="AIエージェントがふりかえります。", use_container_width=True):
             ask(REVIEW, "AIエージェントが局面を選んで調べています…")
             st.rerun()
 
@@ -2021,7 +2021,7 @@ with right:
     waiting()
 
     if st.session_state["chat"] and not job:
-        if st.button("AIエージェントのふりかえりをやり直す", help="いまの講評と質問・回答を消して、AIエージェントにもう一度ふりかえってもらいます。"):
+        if st.button("やり直す", icon=":material/replay:", help="いまの講評と質問・回答を消して、AIエージェントにもう一度ふりかえってもらいます。"):
             st.session_state.update(chat=[], actions=[], coach=None, note=None, auto_review=True)
             st.rerun()
     if st.session_state["chat"]:
