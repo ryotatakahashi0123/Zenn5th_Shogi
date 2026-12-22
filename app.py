@@ -128,7 +128,7 @@ def cookie_token() -> str:
 def login_page():
     st.markdown("#### ログイン")
     if st.session_state.pop("reset_done", False):
-        st.success("パスワードを初期化しました。新しいパスワードでログインしてください。")
+        st.success("初期化しました。新しいパスワードでログインしてください。")
     with st.form("login"):
         name = st.text_input("利用者名")
         password = st.text_input("パスワード", type="password")
@@ -164,7 +164,7 @@ def signup_page():
         birth = birth_input("生年月日（パスワードを忘れたときの確認に使います）")
         code = st.text_input("登録の合言葉", type="password") if auth.SIGNUP_CODE else ""
         go = st.form_submit_button("登録", icon=":material/how_to_reg:", type="primary", use_container_width=True)
-    st.caption("パスワードと生年月日は、読めない形で保存します。忘れたときは、生年月日で初期化できます。")
+    st.caption("忘れたときは、生年月日で初期化できます。")
     if go:
         try:
             sign_in(auth.register(name, password, confirm, code, birth))
@@ -185,7 +185,7 @@ def reset_page():
         password = st.text_input("新しいパスワード", type="password", help=f"{auth.MIN_SIGNUP_PASSWORD}文字以上")
         confirm = st.text_input("新しいパスワード（確認）", type="password")
         go = st.form_submit_button("初期化", icon=":material/lock_reset:", type="primary", use_container_width=True)
-    st.caption("登録した生年月日と合えば、新しいパスワードに変わります。生年月日が未登録だと使えません。")
+    st.caption("生年月日を登録した人だけ使えます。")
     if go:
         try:
             auth.reset_password(name, birth, password, confirm)
@@ -229,7 +229,7 @@ if not st.session_state.get("user"):
         elif st.session_state.get("auth_page") == "reset":
             reset_page()
         else:
-            st.caption("答えを見る前に、自分の感覚で手に印を付けます。そのあと、将棋エンジンと答え合わせをするアプリです。")
+            st.caption("自分で手に印を付けてから、エンジンと答え合わせします。")
             login_page()
     stop()
 user = st.session_state["user"]
@@ -288,7 +288,7 @@ def confirm_side():
     n = len(ss.get("marks", {}))
     kept = (ss.get("side_stash") or {}).get(new) or {}
     st.write(f"自分の手番を **{old}** から **{new}** に変えますか？")
-    st.write(f"{old}の印（{n}件）は隠れますが、消えません。{old}に戻すと、また出ます。")
+    st.write(f"{old}の印（{n}件）は隠れるだけで、消えません。")
     st.write(f"以前に{new}として付けた印（{len(kept.get('marks', {}))}件）があるので、それを表示します。" if kept.get("marks")
              else f"{new}として、印を最初から付けます。")
     b1, b2 = st.columns(2)
@@ -384,7 +384,7 @@ def ms_dialog():
         b2.button("やめる", key="ms_cancel", on_click=close, use_container_width=True)
         return
     new = ss["ms_change"]
-    st.write(f"思考時間を **{thinking.label(ss['ms'])}** から **{thinking.label(new)}** に変更します。よろしいですか？")
+    st.write(f"**{thinking.label(ss['ms'])}** → **{thinking.label(new)}** に変えますか？")
     if ss.get("src"):
         gone = "AIエージェントの講評と、質問への回答は消えます。" if ss.get("chat") else ""
         st.warning(("いまの解析結果は使わず、印とコメントだけの表示になります。" if new == 0
@@ -418,7 +418,7 @@ def password_section():
                     raise ValueError("生年月日を入れてください")
                 auth.change_password(user, old, p1, p2, birth=birth)
                 st.session_state["token"] = live.issue(user)  # 前のトークンは使えなくなるので、作り直す
-                st.success("変えました。次から新しいパスワードを使ってください。")
+                st.success("変えました。")
             except ValueError as e:
                 st.error(str(e))
             except Exception as e:
@@ -435,12 +435,12 @@ def birth_section():
         st.success("生年月日を登録しました。")
     with st.expander("生年月日（登録済み）" if has else "生年月日", expanded=False):
         if not has:
-            st.caption("登録すると、パスワードを忘れたときにログイン画面から初期化できます。")
+            st.caption("パスワードを忘れたときに使えます。")
         with st.form("birth"):
             birth = birth_input()
             password = st.text_input("いまのパスワード", type="password")
             go = st.form_submit_button("登録" if not has else "変更")
-        st.caption("保存するのは照合用のハッシュだけです（生年月日そのものは保存しません）。")
+        st.caption("生年月日そのものは保存しません。")
         if go:
             try:
                 auth.set_birth(user, password, birth)
@@ -709,7 +709,7 @@ def resume_button(src):
 def confirm_delete():
     h = st.session_state["delete"]
     st.write(f'{h.get("created", "")}　{h.get("label", "")}　{h.get("plies", "?")}手')
-    st.write("この対局の棋譜・解析結果・印・AIエージェントとのやり取りを、保存先から削除します。元に戻せません。削除しますか？")
+    st.write("この対局をすべて削除します。元に戻せません。")
     b1, b2 = st.columns(2)
     if b1.button("削除", icon=":material/delete:", key="danger_delete", use_container_width=True):
         try:
@@ -758,7 +758,7 @@ def idea_page():
                 raw[key] = st.text_area(label, max_chars=ideas.MAX_TEXT, height=100, key=k)
         with_name = st.checkbox("利用者名も一緒に送る（入れなければ、名前なしで届きます）", key=f"idea_name_{n}")
         go = st.form_submit_button("送る", icon=":material/send:", type="primary")
-    st.caption("開発者だけが読みます。返信はできません。ほかの人の名前などは書かないでください。")
+    st.caption("開発者だけが読みます。返信はできません。")
     if go:
         try:
             ideas.send_survey(user, raw, with_name, version.VERSION)
@@ -883,12 +883,12 @@ def home():
                       on_click=lambda g=h: st.session_state.update(delete=g))
     if st.session_state.get("delete"):
         confirm_delete()
-    if games:
-        st.caption("開くと、保存したときの結果がそのまま出ます。" + ("30日で自動的に消えます。" if storage.BUCKET else ""))
+    if games and storage.BUCKET:
+        st.caption("30日で消えます。")
     st.markdown("#### これまでの記録")
     agg = learn.aggregate(history())
     if not agg["games"]:
-        st.caption("まだ記録がありません。棋譜の保存に同意して解析すると、ここに傾向がたまっていきます。")
+        st.caption("まだありません。")
         return
     m = st.columns(4)
     m[0].metric("保存した対局", f'{agg["games"]}局')
@@ -912,7 +912,7 @@ def home():
         st.table(pd.DataFrame([{"段階": p, "悪手候補の割合": pct(agg["bad_rate_by_phase"][p]),
                                 "悪手候補 / 指した手": f'{agg["bad_by_phase"][p]} / {agg["moves_by_phase"][p]}手'}
                                for p in learn.PHASES]).set_index("段階"))
-    st.caption("保存した対局だけを数えています。段階は、手数を3等分したものです。" + ("30日たつと消えます。" if storage.BUCKET else ""))
+    st.caption("保存した対局だけを数えます。段階は手数を3等分したものです。")
     trend_section()
 
 
@@ -935,10 +935,10 @@ def trend_section():
     st.session_state["trend_busy"] = busy
     d = load_trend()
     if busy:
-        st.info("傾向まとめを作り直しています…（保存した対局が増えるたびに、自動で作り直します）")
+        st.info("作り直しています…")
     if not d:
         if not busy:
-            st.caption("まだありません。印の入力を終えた対局を保存すると、自動で作ります。")
+            st.caption("まだありません。")
             st.button("作る", icon=":material/auto_awesome:", on_click=trend_job.refresh_async, args=(user, AI_READY, True), key="trend_make")
         return
     st.caption(f'{d["created"]}　保存した対局 {d["games"]}局から作成')
@@ -989,7 +989,7 @@ def entry_board() -> bool:
     turn = 0 if board.turn == cshogi.BLACK else 1
     sel, promo = ss["entry_sel"], ss["entry_promo"]
     goals = entry.targets(board, sel) if sel else set()
-    st.caption("駒を押して、行き先を押します。終わったら「投了」。平手だけです。")
+    st.caption("駒→行き先の順に押します。終わったら「投了」。")
 
     def hand(side):
         return [{"key": key, "label": sym + (str(n) if n > 1 else ""), "enabled": side == turn,
@@ -1013,7 +1013,7 @@ def entry_board() -> bool:
     resign = c3.button("投了", icon=":material/flag:", disabled=not played or bool(promo),
                        use_container_width=True, help="ここまでの手順を棋譜にして、ふりかえりを始めます。")
     if not entry.legal(board):
-        st.info("指せる手がありません（詰み）。「投了」を押すと、ここまでの手順でふりかえりを始めます。")
+        st.info("詰みです。「投了」を押してください。")
     st.caption(f"入力した手順（{len(jp)}手）: " + (" ".join(jp) if jp else "まだありません")
                + f"　／　次は{'☗先手' if turn == 0 else '☖後手'}の番です。")
     if played:
@@ -1054,7 +1054,7 @@ def confirm_save():
             begin(c["name"], c["label"], c["data"], consent, c["how"], c["ms"])
         st.rerun()
     if later:
-        st.write("あとで続きから印を付けるには、棋譜の保存が必要です。保存して、いったん閉じますか？")
+        st.write("保存して、いったん閉じますか？")
         b1, b2 = st.columns(2)
         if b1.button("保存", icon=":material/save:", type="primary", use_container_width=True):
             go(True)
@@ -1062,7 +1062,7 @@ def confirm_save():
             st.session_state["confirm"] = None
             st.rerun()
     else:
-        st.write("保存にチェックが入っていないので、この棋譜と解析結果は保存されません（あとから開き直せません）。いいですか？")
+        st.write("保存しないので、あとから開けません。いいですか？")
         if st.button("保存しない", use_container_width=True):
             go(False)
         if st.button("保存する", icon=":material/save:", type="primary", use_container_width=True):
@@ -1071,7 +1071,7 @@ def confirm_save():
                      help="ログアウトするまで、この確認を出さずに保存しないで進めます。"):
             st.session_state["no_save_ok"] = True
             go(False)
-        st.caption("保存しない棋譜は、画面を閉じて1時間ほどで消えます。AIには指し手と数値だけを送り、対局者名は送りません。")
+        st.caption("保存しない棋譜は、1時間ほどで消えます。")
 
 
 def keep_always():
@@ -1092,7 +1092,7 @@ def kifu_zone():
     if src:
         with c2:
             resume_button(src)
-        st.caption("戻ると、付けた印と解析結果はそのまま残っています。別の棋譜を読み込むと、いまの印と解析結果は消えます。")
+        st.caption("別の棋譜を読み込むと、いまの印と結果は消えます。")
     st.markdown("#### 棋譜を入れる")
     with st.container(border=True):
         t1, t2, t3 = st.tabs([":material/upload_file: ファイル", ":material/content_paste: 貼り付け", ":material/touch_app: 盤で入力"])
@@ -1240,7 +1240,7 @@ def close_later():
 
 @st.dialog("ふりかえりをやり直す", dismissible=False)
 def confirm_redo():
-    st.write("印を付け直します。解析結果は残り、AIとのやり取りは消えます。「結果を見たあとの印」と記録します。")
+    st.write("印を付け直します。解析結果は残り、AIとのやり取りは消えます。")
 
     def redo(keep):
         ss = st.session_state
@@ -1468,7 +1468,7 @@ if not st.session_state["revealed"]:
     with c_form:
         mascot_says(*mascot.asking(ply, bool(ply) and mine(ply), ply in marks, len(marks)))  # 解析結果は渡さない
         if ply == 0:
-            st.info("手を進めて、印を付ける手を選んでください。「次 ▶」かキーボードの → で進みます。")
+            st.info("「次 ▶」か → で手を進めます。")
         else:
             # 入力欄は手ごとに持つ。別の手に移ると欄の値は消えるので、戻ったときは drafts を初期値にして出す
             cur = drafts.get(ply) or marks.get(ply) or {}
@@ -1498,10 +1498,10 @@ if not st.session_state["revealed"]:
                              and bool(st.session_state["alt_edit"]["moves"])):
                 alt_editor(ply)
             if ply in pending():
-                st.caption("入力途中です（別の手に移っても残ります）。下のボタンを押すと印になります。")
+                st.caption("入力途中です。下のボタンで印になります。")
             kind = None if kind == NO_MARK else kind
             if kind is None:
-                st.caption("気になった手だけ、ラベルを選んでください。")
+                st.caption("気になった手だけ選びます。")
             if st.button("更新" if ply in marks else "印を付ける", key="mark_go", type="primary", disabled=kind is None,
                          use_container_width=True):
                 try:
@@ -1558,7 +1558,7 @@ if st.session_state.get("key") != key:
             n, total, again = pipe["progress"] or (0, 0, False)
             what = "差が出た手を、長く読んで確かめ直しています" if again else "将棋エンジンで全手を解析しています"
             st.progress(n / total if total else 0.0, text=f"{what}…" + (f"（{n} / {total}局面）" if total else ""))
-            st.caption("裏で進めているので、別の画面に移っても止まりません。")
+            st.caption("別の画面に移っても止まりません。")
         wait_engine()
         stop()
     st.session_state.update(key=key, rows=pipe["rows"], coach=pipe["coach"], chat=[], actions=[], saved=None, note=None,
@@ -1642,7 +1642,7 @@ if src.get("old_engine"):
 
 if not rows:  # 思考時間 0。エンジンで解析せず、印とコメントだけを記録する
     st.markdown("#### 印の記録（エンジンの解析なし）")
-    st.info("思考時間が0なので、エンジンの解析はしていません。サイドバーの思考時間を100以上にすると、この印のまま解析します。")
+    st.info("解析していません。思考時間を変えると、この印のまま解析します。")
     if src["consent"] and src.get("summary") != (key, my_side):
         try:
             save_result()
@@ -1740,7 +1740,7 @@ def line_dialog():
     st.image(position_svg(steps[i]["sfen"], steps[i]["move_usi"], steps[i]["before"]), width=460)
     st.markdown("　".join((f"**[{k}] {s['move_jp']}**" if k == i else f"[{k}] {s['move_jp']}")
                          for k, s in enumerate(steps) if k))
-    st.caption("エンジンが読んだ想定手順です（最大12手）。")
+    st.caption("エンジンの読み（最大12手）")
 
 
 # PC では、上段の左に形勢グラフと局面図、右にAIエージェントを並べ、表はその下に全幅で置く（発案者の指示 2026-10-14。空白を作らない）。
@@ -1785,7 +1785,7 @@ bottom = st.container()
 with bottom:
     st.markdown("#### ラベルごとのふりかえり")
     if not regret.has_marks(gap):
-        st.info("印を付けずに完了しました。各ラベルの「データだけ」は、エンジンが見つけた悪手候補・好手候補です。")
+        st.info("印なしで完了しました。「データだけ」はエンジンが見つけた候補です。")
     secs = regret.sections(gap)
     pct_cols = {c: st.column_config.NumberColumn(format="percent") for c in ("勝率の下落", "次善手との差")}
     for sec, tab in zip(secs, st.tabs([f'{s["title"]}（{len(s["items"])}）' for s in secs])):
@@ -1840,7 +1840,7 @@ with bottom:
                 for i, a in enumerate(sums[p]):
                     st.markdown(f"- 読み{i + 1}: " + alts.describe(a))
             if alt_missing():
-                st.caption("迷った別の読みを、エンジンで評価しています…（1つの読みに、手数 + 1 回の解析をします）")
+                st.caption("別の読みを評価しています…")
             elif sums.keys() and any(a.get("steps") for v in sums.values() for a in v):
                 with st.expander("読みの1手ずつの判定"):
                     st.dataframe(pd.DataFrame([{"手数": p, "読み": i + 1, "指し手": stp["move_jp"],
@@ -1879,7 +1879,7 @@ with bottom:
                         key="wr_chart", on_select=pick_point)
 
         st.markdown("#### 局面図")
-        st.caption("グラフ・表・「N手目」を押すと、その局面が出ます。")
+        st.caption("押すと、その局面が出ます。")
         shown = board_view()
         said = cast.move_talk(gap, shown, mode)
         if said:
@@ -1897,14 +1897,14 @@ with bottom:
                     if line:
                         st.markdown(f"**{label}**（{len(line)}手）: " + " ".join(line))
                 if ext_missing():
-                    st.caption("読み筋の続きを、エンジンで読んでいます…")
+                    st.caption("読んでいます…")
                 if lines["best"] or lines["actual"]:
                     if st.button("読み筋", icon=":material/visibility:", key="lp_main",
                                  help="最善手・実戦の手からの読み筋を、ポップアップで1手ずつ盤で確かめます。"):
                         open_lines(r["ply"])
                         st.rerun()
                 if not ext_missing() and (lines["best"] or lines["actual"]):
-                    st.caption("エンジンが読んだ想定手順です（最大12手）。")
+                    st.caption("エンジンの読み（最大12手）")
             line_view()
 
     st.markdown("#### 悪手候補")
@@ -1948,7 +1948,7 @@ if st.session_state.get("line_pop"):
 # ---- 3. AIエージェント ----
 if not AI_READY:
     with right:
-        st.info("いまはAIエージェントを使えません（GOOGLE_CLOUD_PROJECT が未設定）。解析結果は使えます。")
+        st.info("いまはAIエージェントを使えません。")
     stop()  # タブの外で止める（フッターのクレジットを、タブの中に隠さないため）
 with right:
     from shogi_coach.session import CoachSession
@@ -1989,7 +1989,7 @@ with right:
         mascot_says("read", "ここからは、AI（Gemini）の講評です。数字は将棋エンジンのものです。")
         wrote = src.get("ai_mode")
         if wrote in cast.MODES and wrote != talk_mode():
-            st.caption(f"「{cast.MODES[wrote][0]}」の書き方です。変えるには、下の「やり直す」を押してください。")
+            st.caption(f"「{cast.MODES[wrote][0]}」の書き方です。")
         # 講評の「N手目」を押すと、横の局面図をその手にする。局面図で選んでいる手に触れている段落には色が付く
         ev = coach_text(messages=coach_view.messages(st.session_state["chat"], len(kifu.moves), REVIEW, COACH_ERROR),
                         current=cur_ply(), key="coach_text", default=None)
@@ -2007,7 +2007,7 @@ with right:
             if auto_pending:
                 if pipe["job"] or pipe["done"]:
                     st.rerun()
-                st.caption("AIエージェントのふりかえりを自動で始めます…")
+                st.caption("AIエージェントが始めます…")
             return
         if j["done"]:
             st.rerun()
@@ -2017,7 +2017,7 @@ with right:
         with st.status(j["label"], expanded=True):
             for t in list(j["tools"]):
                 st.write("・" + t)
-            st.caption("別の操作をしても、ここでの依頼は続きます。")
+            st.caption("別の操作をしても続きます。")
     waiting()
 
     if st.session_state["chat"] and not job:

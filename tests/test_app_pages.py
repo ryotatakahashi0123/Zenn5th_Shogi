@@ -77,7 +77,7 @@ def test_thinking_time_from_sidebar_asks_before_change(app):
     at.radio(key="pick_edit").set_value(1000).run()
     key(at, "ms_next")
     assert at.session_state["ms"] == 400  # 確かめるまでは変わらない
-    assert any("よろしいですか" in m.value for m in at.markdown)
+    assert any("に変えますか" in m.value for m in at.markdown)
     key(at, "ms_no")
     assert at.session_state["ms"] == 400 and not at.session_state["ms_edit"]
     key(at, "ms_open")
