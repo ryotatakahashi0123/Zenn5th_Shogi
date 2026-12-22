@@ -5,26 +5,38 @@
 <style>
   @font-face { font-family: "BIZ UDPGothic"; font-weight: 400; font-display: swap; src: url("/app/static/BIZUDPGothic-400.woff2") format("woff2"); }
   @font-face { font-family: "BIZ UDPGothic"; font-weight: 700; font-display: swap; src: url("/app/static/BIZUDPGothic-700.woff2") format("woff2"); }
-  /* 棋譜入力の将棋盤。盤の図（SVG）は Python 側で cshogi が描いたものを受け取り、押されたマスを返す。 */
+  /* 盤で指す画面部品。盤の図（SVG）は Python 側で cshogi が描いたものを受け取る。
+     駒を選ぶ・行き先を光らせる・成るかを聞くところまではブラウザーの中で行い、決まった1手（USI）だけを返す。
+     （以前は押すたびにサーバーで描き直していて、反応が遅かった。発案者の指示 2026-12-22）
+     どの手が指せるか（args.moves）はサーバーが決める。ここでは、その中から選ぶだけ。 */
   html, body { margin: 0; padding: 0; background: transparent; }
   body { font-family: "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, "Noto Sans JP", sans-serif;
          font-size: 14px; }
   #wrap { max-width: 540px; }
   #board svg { display: block; width: 100%; height: auto; border-radius: 4px; cursor: pointer;
-               -webkit-user-select: none; user-select: none; }
+               -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   #board.locked svg { cursor: default; opacity: 0.75; }
+  #board.wait svg { cursor: progress; }
   .hand { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 34px; margin: 4px 0; }
   .hand span { margin-right: 4px; }
-  .hand button { font: inherit; font-size: 16px; min-width: 40px; padding: 3px 8px; border: 1px solid #8a6d3b;
-                 border-radius: 4px; background: #f5deb3; color: #000; cursor: pointer; }
-  .hand button.sel { background: #f6b94d; border-width: 2px; }
-  .hand button:disabled { opacity: 0.55; cursor: default; }
+  button { font: inherit; font-size: 16px; min-width: 40px; padding: 3px 8px; border: 1px solid #8a6d3b;
+           border-radius: 4px; background: #f5deb3; color: #000; cursor: pointer; touch-action: manipulation; }
+  button.sel { background: #f6b94d; border-width: 2px; }
+  button:disabled { opacity: 0.55; cursor: default; }
+  #promo { display: none; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
+  #promo.on { display: flex; }
+  #promo button { min-width: 84px; padding: 6px 12px; }
+  #promo button.main { background: #f6b94d; border-width: 2px; }
 </style>
 </head>
 <body>
 <div id="wrap">
   <div class="hand" id="top"></div>
   <div id="board"></div>
+  <div id="promo" role="group" aria-label="成るか選ぶ"><span>成りますか？</span>
+    <button type="button" id="pro" class="main">成る</button>
+    <button type="button" id="nopro">成らない</button>
+    <button type="button" id="cancel">やめる</button></div>
   <div class="hand" id="bottom"></div>
 </div>
 <script>
@@ -33,11 +45,58 @@
   function send(type, data) {
     window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*");
   }
-  var locked = false, count = 0;
-  function pick(key) {  // 押したマス（"7g"）か持ち駒（"P*"）を返す。n は同じ場所を続けて押しても区別できるようにする番号
-    if (locked) return;
+  var SVGNS = "http://www.w3.org/2000/svg", RANKS = "abcdefghi";
+  var args = {}, theme = null, shown = null;   // shown: いま描いている局面の図（変わったら選択を消す）
+  var sel = null, promo = null, waiting = false, count = 0;
+
+  function moves() { return (args.locked ? [] : args.moves) || []; }
+  function origins() {
+    var o = {};
+    moves().forEach(function (u) { o[u.slice(0, 2)] = true; });
+    return o;
+  }
+  function targets(from) {
+    var t = {};
+    moves().forEach(function (u) { if (u.slice(0, 2) === from) t[u.slice(2, 4)] = true; });
+    return t;
+  }
+  function play(usi) {  // 決まった1手を返す。n は同じ手を続けて指しても区別できるようにする番号
+    sel = null; promo = null; waiting = true;
     count += 1;
-    send("streamlit:setComponentValue", { value: { key: key, n: Date.now() + "-" + count }, dataType: "json" });
+    draw();
+    send("streamlit:setComponentValue", { value: { move: usi, n: Date.now() + "-" + count }, dataType: "json" });
+  }
+  function pick(key) {  // マス（"7g"）か持ち駒（"P*"）を押した。規則は shogi_analyzer/entry.py の click と同じ
+    if (args.locked || waiting || promo) return;
+    if (sel) {
+      var found = moves().filter(function (u) { return u.slice(0, 2) === sel && u.slice(2, 4) === key; }).sort();
+      if (found.length === 2) { promo = found; draw(); return; }   // [成らない, 成る]
+      if (found.length === 1) { play(found[0]); return; }
+    }
+    sel = (key !== sel && origins()[key]) ? key : null;   // 指せない所を押したら選び直し。同じ駒をもう一度押したら外す
+    draw();
+  }
+  function cell(sq) {  // マス → 図の中の左上の位置（viewBox の単位）
+    var g = args.geom, col = 9 - parseInt(sq.charAt(0), 10), row = RANKS.indexOf(sq.charAt(1));
+    if (args.flip) { col = 8 - col; row = 8 - row; }
+    return { x: g.x + col * g.cell, y: g.y + row * g.cell };
+  }
+  function mark(svg, before, sq, fill) {
+    var p = cell(sq), r = document.createElementNS(SVGNS, "rect");
+    r.setAttribute("x", p.x); r.setAttribute("y", p.y);
+    r.setAttribute("width", args.geom.cell); r.setAttribute("height", args.geom.cell);
+    r.setAttribute("fill", fill); r.setAttribute("class", "hl");
+    svg.insertBefore(r, before);
+  }
+  function highlight() {  // 選んだ駒のマス（オレンジ）と行き先（緑）。直前の手の色より上、罫線と駒より下に置く
+    var svg = document.querySelector("#board svg");
+    if (!svg) return;
+    svg.querySelectorAll(".hl").forEach(function (e) { e.remove(); });
+    if (!sel) return;
+    var before = svg.querySelector('g[stroke="black"]');
+    Object.keys(targets(sel)).sort().forEach(function (sq) { mark(svg, before, sq, "#b9d98a"); });
+    if (sel.charAt(1) !== "*") mark(svg, before, sel, "#f08a5d");
+    if (promo) mark(svg, before, promo[0].slice(2, 4), "#f6b94d");
   }
   function hand(el, label, pieces) {
     el.textContent = "";
@@ -46,44 +105,58 @@
     el.appendChild(s);
     pieces.forEach(function (p) {
       var b = document.createElement("button");
+      b.type = "button";
       b.textContent = p.label;
-      b.disabled = !p.enabled || locked;
-      if (p.selected) b.className = "sel";
+      b.disabled = !p.enabled || !!args.locked || waiting || !!promo;
+      if (sel === p.key) b.className = "sel";
       b.addEventListener("click", function () { pick(p.key); });
       el.appendChild(b);
     });
   }
-  function render(args, theme) {
-    locked = !!args.locked;
-    if (theme && theme.textColor) document.body.style.color = theme.textColor;
+  function draw() {
     var board = document.getElementById("board");
-    board.className = locked ? "locked" : "";
-    board.innerHTML = args.svg;  // アプリが自分で描いた図だけが入る（利用者の入力した文字は含まない）
-    var svg = board.querySelector("svg");
-    if (svg) {
-      svg.removeAttribute("width");
-      svg.removeAttribute("height");
-      svg.addEventListener("click", function (ev) {
-        var r = svg.getBoundingClientRect(), g = args.geom;  // g: 図の中での盤の位置（viewBox の単位）
-        var x = (ev.clientX - r.left) / r.width * g.width, y = (ev.clientY - r.top) / r.height * g.height;
-        var col = Math.floor((x - g.x) / g.cell), row = Math.floor((y - g.y) / g.cell);
-        if (col < 0 || col > 8 || row < 0 || row > 8) return;
-        if (args.flip) { col = 8 - col; row = 8 - row; }  // 後手が手前の図（反転）
-        pick(String(9 - col) + "abcdefghi".charAt(row));
-      });
-    }
+    board.className = args.locked ? "locked" : waiting ? "wait" : "";
+    highlight();
     hand(document.getElementById("top"), args.flip ? "☗先手の持駒" : "☖後手の持駒", args.top || []);
     hand(document.getElementById("bottom"), args.flip ? "☖後手の持駒" : "☗先手の持駒", args.bottom || []);
+    document.getElementById("promo").className = promo ? "on" : "";
     send("streamlit:setFrameHeight", { height: document.getElementById("wrap").offsetHeight + 4 });
   }
-  var last = null;
+  function render() {
+    if (theme && theme.textColor) document.body.style.color = theme.textColor;
+    waiting = false;  // サーバーが描き直した（指した手を受け取った、または受け付けなかった）
+    if (args.svg !== shown) {  // 局面が変わったら、選択も描き直す
+      shown = args.svg; sel = null; promo = null;
+      var board = document.getElementById("board");
+      board.innerHTML = args.svg;  // アプリが自分で描いた図だけが入る（利用者の入力した文字は含まない）
+      var svg = board.querySelector("svg");
+      if (svg) {
+        svg.removeAttribute("width");
+        svg.removeAttribute("height");
+        svg.addEventListener("click", function (ev) {
+          var r = svg.getBoundingClientRect(), g = args.geom;  // g: 図の中での盤の位置（viewBox の単位）
+          var x = (ev.clientX - r.left) / r.width * g.width, y = (ev.clientY - r.top) / r.height * g.height;
+          var col = Math.floor((x - g.x) / g.cell), row = Math.floor((y - g.y) / g.cell);
+          if (col < 0 || col > 8 || row < 0 || row > 8) return;
+          if (args.flip) { col = 8 - col; row = 8 - row; }  // 後手が手前の図（反転）
+          pick(String(9 - col) + RANKS.charAt(row));
+        });
+      }
+    }
+    if (sel && !origins()[sel]) { sel = null; promo = null; }
+    draw();
+  }
+  document.getElementById("pro").addEventListener("click", function () { if (promo) play(promo[1]); });
+  document.getElementById("nopro").addEventListener("click", function () { if (promo) play(promo[0]); });
+  document.getElementById("cancel").addEventListener("click", function () { promo = null; sel = null; draw(); });
   window.addEventListener("message", function (ev) {
     if (ev.data && ev.data.type === "streamlit:render") {
-      last = ev.data;
-      render(ev.data.args, ev.data.theme);
+      args = ev.data.args || {};
+      theme = ev.data.theme;
+      render();
     }
   });
-  window.addEventListener("resize", function () { if (last) render(last.args, last.theme); });
+  window.addEventListener("resize", function () { draw(); });
   send("streamlit:componentReady", { apiVersion: 1 });
 })();
 </script>
